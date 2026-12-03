@@ -50,6 +50,8 @@ interface CollectionRun {
   emailsSent: number;
   smsSent: number;
   notices: CollectionNotice[];
+  /** Due a notice but not sent: the customer's payment may already have been taken. */
+  held?: Array<{ scheduleId: string; userId: string; reason: "recova_mandate" | "debit_in_flight" }>;
 }
 
 export default function RepaymentsPage() {
@@ -166,6 +168,13 @@ export default function RepaymentsPage() {
                 {!collectRun.dryRun &&
                   ` · ${collectRun.emailsSent} email${collectRun.emailsSent === 1 ? "" : "s"}, ${collectRun.smsSent} SMS`}
               </p>
+              {(collectRun.held?.length ?? 0) > 0 && (
+                <p className="mt-1 text-sm text-text-medium">
+                  {collectRun.held!.length} held back — the customer pays by automatic debit (Recova or Mono) and
+                  the deduction may already have happened. Record the payment once it&apos;s confirmed so their
+                  balance is correct.
+                </p>
+              )}
             </div>
             <div className="flex shrink-0 gap-2">
               {collectRun.dryRun && collectRun.notices.length > 0 && (

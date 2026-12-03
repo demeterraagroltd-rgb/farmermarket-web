@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { formatNaira } from "@farmermarket/core";
-import { bnplPlans, orders, repaymentSchedules, users, type Db } from "@farmermarket/db";
+import { bnplPlans, debitAttempts, orders, recovaConsents, repaymentSchedules, users, type Db } from "@farmermarket/db";
 import { DB } from "../../db/db.module";
 import { EmailService } from "../notifications/email.service";
 import { emails } from "../notifications/templates";
@@ -20,6 +20,23 @@ function shortDate(d: Date): string {
 }
 
 type NoticeKind = "reminder_tomorrow" | "reminder_today" | "overdue";
+
+/**
+ * Why an installment that looks unpaid in our books was not chased:
+ * - `recova_mandate`: Recova debits the customer's bank directly, and we have
+ *   no payment webhook from Recova yet, so a successful deduction never reaches
+ *   `repayment_schedules`. Telling these customers they owe is exactly the
+ *   "money was taken but you still say I owe" complaint. Staff record the
+ *   payment once it's confirmed (Repayments → Record payment), which marks it paid.
+ * - `debit_in_flight`: a Mono debit for this installment was sent and hasn't
+ *   settled, or may have moved money and is waiting for a person.
+ */
+export type HoldReason = "recova_mandate" | "debit_in_flight";
+
+/** Recova consent states in which Recova can (or may already) debit the customer. */
+const RECOVA_COLLECTING = ["processing", "active", "needs_review"];
+/** Mono attempts whose money may already have left the customer's account. */
+const DEBIT_UNSETTLED = ["initiated", "processing", "needs_review"] as const;
 
 export interface CollectionNotice {
   scheduleId: string;
@@ -40,6 +57,8 @@ export interface CollectionRunResult {
   emailsSent: number;
   smsSent: number;
   notices: CollectionNotice[];
+  /** Installments that were due a notice but were held back — see {@link HoldReason}. */
+  held: Array<{ scheduleId: string; userId: string; reason: HoldReason }>;
 }
 
 /**
@@ -73,6 +92,7 @@ export class CollectionsService {
       .select({
         scheduleId: repaymentSchedules.id,
         userId: repaymentSchedules.userId,
+        orderId: repaymentSchedules.orderId,
         amountKobo: repaymentSchedules.amountKobo,
         amountPaidKobo: repaymentSchedules.amountPaidKobo,
         dueDate: repaymentSchedules.dueDate,
@@ -89,7 +109,32 @@ export class CollectionsService {
       .leftJoin(users, eq(repaymentSchedules.userId, users.id))
       .where(and(eq(repaymentSchedules.isPaid, false)));
 
+    // Deductions our ledger can't see yet. Looked up once for the whole pass.
+    const orderIds = [...new Set(rows.map((r) => r.orderId))];
+    const scheduleIds = rows.map((r) => r.scheduleId);
+    const recovaOrders = new Set(
+      orderIds.length
+        ? (
+            await this.db
+              .select({ orderId: recovaConsents.orderId })
+              .from(recovaConsents)
+              .where(and(inArray(recovaConsents.orderId, orderIds), inArray(recovaConsents.status, RECOVA_COLLECTING)))
+          ).map((c) => c.orderId)
+        : [],
+    );
+    const debitingSchedules = new Set(
+      scheduleIds.length
+        ? (
+            await this.db
+              .select({ scheduleId: debitAttempts.repaymentScheduleId })
+              .from(debitAttempts)
+              .where(and(inArray(debitAttempts.repaymentScheduleId, scheduleIds), inArray(debitAttempts.status, [...DEBIT_UNSETTLED])))
+          ).map((a) => a.scheduleId)
+        : [],
+    );
+
     const notices: CollectionNotice[] = [];
+    const held: CollectionRunResult["held"] = [];
     let emailsSent = 0;
     let smsSent = 0;
 
@@ -106,6 +151,16 @@ export class CollectionsService {
       // Weekly overdue nudge: days 1, 8, 15, 22, 29, 36… past due.
       else if (offset < 0 && daysPastDue % 7 === 1) kind = "overdue";
       if (!kind) continue;
+
+      const hold: HoldReason | null = recovaOrders.has(r.orderId)
+        ? "recova_mandate"
+        : debitingSchedules.has(r.scheduleId)
+          ? "debit_in_flight"
+          : null;
+      if (hold) {
+        held.push({ scheduleId: r.scheduleId, userId: r.userId, reason: hold });
+        continue;
+      }
 
       const amountDue = formatNaira(owedKobo);
       const name = r.buyerName ?? "there";
@@ -170,11 +225,12 @@ export class CollectionsService {
       emailsSent,
       smsSent,
       notices,
+      held,
     };
 
     this.log.log(
       `collections run${dryRun ? " (dry)" : ""}: scanned ${result.scannedUnpaid} unpaid, ` +
-        `${result.remindersDue} reminders, ${result.overdueNotices} overdue`,
+        `${result.remindersDue} reminders, ${result.overdueNotices} overdue, ${held.length} held (payment may already be taken)`,
     );
     return result;
   }

@@ -21,6 +21,7 @@ function makeRows(seeds: Seed[]) {
   return seeds.map((s, i) => ({
     scheduleId: s.scheduleId ?? `sch-${i}`,
     userId: `usr-${i}`,
+    orderId: `ord-${i}`,
     amountKobo: s.amountKobo ?? 500000n, // ₦5,000
     amountPaidKobo: s.amountPaidKobo ?? 0n,
     dueDate: new Date(NOW.getTime() + s.dueInDays * DAY),
@@ -33,14 +34,26 @@ function makeRows(seeds: Seed[]) {
   }));
 }
 
-function fakeDb(rows: unknown[]) {
-  const chain: any = {
-    from: () => chain,
-    innerJoin: () => chain,
-    leftJoin: () => chain,
-    where: () => Promise.resolve(rows),
-  };
-  return { select: () => chain } as any;
+/** Queries run in order: unpaid schedules, then Recova mandates, then open Mono debits. */
+function fakeDb(rows: unknown[], extra: { recovaOrderIds?: string[]; debitingScheduleIds?: string[] } = {}) {
+  const results = [
+    rows,
+    (extra.recovaOrderIds ?? []).map((orderId) => ({ orderId })),
+    (extra.debitingScheduleIds ?? []).map((scheduleId) => ({ scheduleId })),
+  ];
+  let call = 0;
+  return {
+    select: () => {
+      const result = results[call++] ?? [];
+      const chain: any = {
+        from: () => chain,
+        innerJoin: () => chain,
+        leftJoin: () => chain,
+        where: () => Promise.resolve(result),
+      };
+      return chain;
+    },
+  } as any;
 }
 
 function makeEmail() {
@@ -175,5 +188,38 @@ describe("CollectionsService.run", () => {
     );
     const res = await svc.run({ now: NOW });
     expect(res.notices[0].amountDue).toContain("3,000"); // ₦5,000 − ₦2,000 paid
+  });
+
+  it("does not tell a Recova customer they owe — Recova may already have debited them", async () => {
+    const email = makeEmail();
+    const sms = liveSms();
+    const svc = new CollectionsService(
+      fakeDb(makeRows([{ dueInDays: -1 }, { dueInDays: -8 }, { dueInDays: 0 }]), { recovaOrderIds: ["ord-0", "ord-2"] }),
+      email.service,
+      sms.sender,
+    );
+    const res = await svc.run({ now: NOW });
+
+    expect(res.notices.map((n) => n.scheduleId)).toEqual(["sch-1"]);
+    expect(res.held).toEqual([
+      { scheduleId: "sch-0", userId: "usr-0", reason: "recova_mandate" },
+      { scheduleId: "sch-2", userId: "usr-2", reason: "recova_mandate" },
+    ]);
+    expect(email.sent).toHaveLength(1);
+    expect(sms.sent).toHaveLength(1);
+  });
+
+  it("holds the notice while a Mono debit for that installment is unsettled", async () => {
+    const email = makeEmail();
+    const svc = new CollectionsService(
+      fakeDb(makeRows([{ dueInDays: -1 }, { dueInDays: -1 }]), { debitingScheduleIds: ["sch-1"] }),
+      email.service,
+      new FakeSmsSender(),
+    );
+    const res = await svc.run({ now: NOW });
+
+    expect(res.notices.map((n) => n.scheduleId)).toEqual(["sch-0"]);
+    expect(res.held).toEqual([{ scheduleId: "sch-1", userId: "usr-1", reason: "debit_in_flight" }]);
+    expect(res.overdueNotices).toBe(1);
   });
 });
