@@ -20,6 +20,7 @@ import {
 } from "../../../../../components/admin/customer360/CommerceTabs";
 import { StatementsTab } from "../../../../../components/admin/customer360/StatementsTab";
 import { TransactionsTab } from "../../../../../components/admin/customer360/TransactionsTab";
+import { CreditCheckTab } from "../../../../../components/admin/customer360/CreditCheckTab";
 import { CustomerHeader } from "../../../../../components/admin/customer360/CustomerHeader";
 import type { TabProps } from "../../../../../components/admin/customer360/parts";
 
@@ -95,6 +96,7 @@ function Customer360Page() {
     { id: "identity", label: "Identity Verification" },
     { id: "bank", label: "Bank Accounts" },
     { id: "financial", label: "Income & Analysis" },
+    { id: "credit-check", label: "Credit Check" },
     { id: "transactions", label: "Transactions" },
     { id: "statements", label: "Statements" },
     { id: "orders", label: `Orders${data.orders.length ? ` (${data.orders.length})` : ""}` },
@@ -125,6 +127,8 @@ function Customer360Page() {
                 return <BankTab {...props} />;
               case "financial":
                 return <FinancialTab {...props} />;
+              case "credit-check":
+                return <CreditCheckTab {...props} />;
               case "transactions":
                 return <TransactionsTab {...props} />;
               case "statements":

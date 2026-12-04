@@ -409,6 +409,7 @@ export const TAB_IDS = [
   "identity",
   "bank",
   "financial",
+  "credit-check",
   "transactions",
   "statements",
   "orders",
@@ -425,6 +426,7 @@ export function isTabId(v: string | null | undefined): v is TabId {
 /** Audit `action` codes → the sentence an admin reads. Unknown codes fall back to the code. */
 export const ACTION_LABEL: Record<string, string> = {
   "customer.viewed": "Viewed customer",
+  "customer.credit_assessed": "Ran credit check",
   "customer.profile_edited": "Edited customer profile",
   "customer.bank_data_refreshed": "Refreshed bank data",
   "customer.suspended": "Suspended account",

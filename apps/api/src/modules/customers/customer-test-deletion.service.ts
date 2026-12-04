@@ -87,6 +87,8 @@ export class CustomerTestDeletionService {
         await tx.delete(s.applicationDecisions).where(inArray(s.applicationDecisions.applicationId, appIds));
       }
       await tx.delete(s.applications).where(eq(s.applications.userId, id));
+      // Before financial_summaries, which an assessment may point at.
+      await tx.delete(s.creditAssessments).where(eq(s.creditAssessments.userId, id));
       await tx.delete(s.monoRawResponses).where(eq(s.monoRawResponses.userId, id));
       await tx.delete(s.bankTransactions).where(eq(s.bankTransactions.userId, id));
       await tx.delete(s.financialSummaries).where(eq(s.financialSummaries.userId, id));
