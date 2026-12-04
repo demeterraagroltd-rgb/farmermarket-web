@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { calculateCatalogPrice, koboToNaira, nairaToKobo } from "@farmermarket/core";
 import { bnplPlans, banners, categories, brands, products, inventoryMovements, type Db } from "@farmermarket/db";
-import { lockCatalogPricing, readCatalogPricing, saveCatalogPricing } from "./catalog-pricing";
+import { lockCatalogPricing, payNowProductPrice, readCatalogPricing, saveCatalogPricing } from "./catalog-pricing";
 import { importPriceList, importMarketPrices, PRICE_LIST_PRODUCTS } from "./price-list-import";
 import { MARKET_PRICE_PRODUCTS } from "./market-price-data";
 import type { CatalogPricingInput } from "./dto/catalog.dto";
@@ -76,6 +76,7 @@ export class CatalogService {
   // the naira fields *alongside* the raw ones, so the web `/marketplace`
   // page (which reads `priceKobo`) keeps working unchanged.
   async listPublishedProducts() {
+    const rates = await readCatalogPricing(this.db);
     const rows = await this.db
       .select()
       .from(products)
@@ -88,6 +89,7 @@ export class CatalogService {
       ...this.publicProduct(row.products),
       isAvailable: row.products.isAvailable && row.products.stockQuantity > 0,
       price: koboToNaira(row.products.priceKobo),
+      payNowPrice: koboToNaira(payNowProductPrice(row.products, rates)),
       discountPrice:
         row.products.discountPriceKobo !== null
           ? koboToNaira(row.products.discountPriceKobo)

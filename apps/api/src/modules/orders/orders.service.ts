@@ -249,10 +249,9 @@ export class OrdersService {
     let repaymentSetup = false;
 
     const response = await this.db.transaction(async (tx) => {
-      const resolvedLines = await reserveOrderLines(tx, input.items,input.pickupCenterId);
-
       const [plan] = await tx.select().from(bnplPlans).where(eq(bnplPlans.id, input.bnplPlanId)).limit(1);
       if (!plan || !plan.isActive || (plan.testOnly && !canUseTestPlans(buyer?.phone))) throw new BadRequestException("Selected plan is not available");
+      const resolvedLines = await reserveOrderLines(tx, input.items, input.pickupCenterId, isPayNow(plan));
 
       const [centre] = await tx
         .select()

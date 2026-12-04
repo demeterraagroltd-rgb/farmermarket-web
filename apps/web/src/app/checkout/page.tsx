@@ -32,6 +32,7 @@ function planMath(plan: BnplPlan, total: number) {
   const totalWithFee = total + total * (plan.interestPercent / 100);
   return { installments, totalWithFee, installmentAmount: totalWithFee / installments };
 }
+const payNowPlan = (plan: BnplPlan) => !plan.durationDays && plan.durationMonths === 0;
 
 // Mirrors the phone app's checkout: pick a BNPL plan (GET /v1/catalog/bnpl-
 // plans), choose the pickup centre and date you'll collect from, authorize
@@ -117,8 +118,10 @@ export default function CheckoutPage() {
     );
   }
 
-  const totals = totalsOf(lines);
   const selectedPlan = plans?.find((p) => p.id === selectedPlanId) ?? null;
+  const payNow = !!selectedPlan && payNowPlan(selectedPlan);
+  const payNowReady = lines.every(line => line.product.payNowPrice !== undefined);
+  const totals = totalsOf(lines, payNow);
   const math = selectedPlan ? planMath(selectedPlan, totals.total) : null;
   const needsNewPin = !session.hasTxnPin;
   const selectedCenter = centers?.find((c) => c.id === pickupCenterId) ?? null;
@@ -144,6 +147,9 @@ export default function CheckoutPage() {
       setError("Choose a repayment plan.");
       return;
     }
+    if (payNow && !payNowReady) {
+      setError("Pay Now prices are still loading. Refresh checkout before placing your order."); return;
+    }
     if (!/^\d{4}$/.test(pin)) {
       setError("Your transaction code must be 4 digits.");
       return;
@@ -156,7 +162,7 @@ export default function CheckoutPage() {
     setPlacing(true);
     try {
       const refreshed = await refreshCartPrices();
-      if (refreshed.length !== lines.length || refreshed.some((line, i) => line.product.id !== lines[i]?.product.id || line.quantity !== lines[i]?.quantity || line.product.price !== lines[i]?.product.price)) {
+      if (refreshed.length !== lines.length || refreshed.some((line, i) => line.product.id !== lines[i]?.product.id || line.quantity !== lines[i]?.quantity || line.product.price !== lines[i]?.product.price || (payNow && line.product.payNowPrice !== lines[i]?.product.payNowPrice))) {
         setLines(refreshed);
         throw new Error("Your cart prices have updated. Review the new total, then place your order again.");
       }
@@ -268,7 +274,7 @@ export default function CheckoutPage() {
             ) : (
               <div className="flex flex-col gap-2">
                 {plans.map((plan) => {
-                  const m = planMath(plan, totals.total);
+                  const m = planMath(plan, totalsOf(lines, payNowPlan(plan)).total);
                   const active = plan.id === selectedPlanId;
                   return (
                     <button
@@ -295,10 +301,11 @@ export default function CheckoutPage() {
                             ? (plan.durationMonths === 1 ? "Pay in full in one month" : "Pay in full today")
                             : `${m.installments} monthly installments of ${formatNairaAmount(m.installmentAmount)}`}
                           {plan.interestPercent > 0 ? ` · ${plan.interestPercent}% fee` : " · no fee"}
+                          {payNowPlan(plan) && " · no insurance"}
                         </p>
                       </div>
                       <span className="font-bold tabular-nums text-primary">
-                        {formatNairaAmount(m.totalWithFee)}
+                        {payNowPlan(plan) && !payNowReady ? "Loading price…" : formatNairaAmount(m.totalWithFee)}
                       </span>
                     </button>
                   );
@@ -341,6 +348,7 @@ export default function CheckoutPage() {
           </div>
 
           <Card className="mt-6 p-5">
+            {payNow && <p className="mb-3 text-sm font-semibold text-primary">Insurance is not applied to Pay Now purchases.{!payNowReady && " Refresh checkout to load Pay Now prices."}</p>}
             <div className="flex flex-col gap-1.5 text-sm text-text-medium">
               <div className="flex justify-between">
                 <span>Subtotal</span>
@@ -367,7 +375,7 @@ export default function CheckoutPage() {
 
           <Button
             onClick={handlePlaceOrder}
-            disabled={placing || !selectedPlan}
+            disabled={placing || !selectedPlan || (payNow && !payNowReady)}
             className="mt-5 w-full"
           >
             {placing ? "Placing order…" : `Place order — ${formatNairaAmount(math?.totalWithFee ?? totals.total)}`}

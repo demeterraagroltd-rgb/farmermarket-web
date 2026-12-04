@@ -4,15 +4,17 @@ import { nairaToKobo } from "@farmermarket/core";
 import { bundles, bundleItems, products, type Db, type Tx } from "@farmermarket/db";
 import { DB } from "../../db/db.module";
 import { describeBundle } from "./bundle-pricing";
+import { readCatalogPricing } from "./catalog-pricing";
 import type { BundleInput } from "./dto/bundle.dto";
 
 export async function readBundles(db: Db | Tx, publicOnly = false) {
+  const rates = await readCatalogPricing(db);
   const rows = await db.select().from(bundles).where(publicOnly ? eq(bundles.active, true) : undefined).orderBy(bundles.createdAt);
   if (!rows.length) return [];
   const items = await db.select({ bundleId: bundleItems.bundleId, quantity: bundleItems.quantity, product: products })
     .from(bundleItems).innerJoin(products, eq(products.id, bundleItems.productId))
     .where(inArray(bundleItems.bundleId, rows.map((b) => b.id))).orderBy(products.name);
-  return rows.map((b) => describeBundle(b, items.filter((i) => i.bundleId === b.id)));
+  return rows.map((b) => describeBundle(b, items.filter((i) => i.bundleId === b.id), rates));
 }
 
 @Injectable()

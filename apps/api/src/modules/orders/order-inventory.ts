@@ -1,13 +1,15 @@
 import { BadRequestException } from "@nestjs/common";
 import { eq, inArray, sql } from "drizzle-orm";
 import { bundles, bundleItems, products, orders, orderItems, inventoryMovements, type Tx } from "@farmermarket/db";
-import { describeBundle } from "../catalog/bundle-pricing";
+import { describeBundle, payNowBundlePrice } from "../catalog/bundle-pricing";
+import { checkoutPricing, payNowProductPrice } from "../catalog/catalog-pricing";
 import { componentDemand } from "../inventory/inventory-stock";
 import type { CreateOrderInput } from "./dto/create-order.dto";
 import { changeWarehouseStock, requireWarehouse } from '../inventory/warehouse-stock';
 
 /** Lock definitions first, then all shared product stock in a consistent order. */
-export async function reserveOrderLines(tx: Tx, input: CreateOrderInput["items"], warehouseId:string) {
+export async function reserveOrderLines(tx: Tx, input: CreateOrderInput["items"], warehouseId:string, payNow = false) {
+  const rates = await checkoutPricing(tx);
   const bundleIds = [...new Set(input.flatMap((i) => i.bundleId ? [i.bundleId] : []))];
   const definitions = bundleIds.length ? await tx.select().from(bundles).where(inArray(bundles.id, bundleIds)).orderBy(bundles.id).for("share") : [];
   const components = bundleIds.length ? await tx.select().from(bundleItems).where(inArray(bundleItems.bundleId, bundleIds)) : [];
@@ -24,7 +26,7 @@ export async function reserveOrderLines(tx: Tx, input: CreateOrderInput["items"]
       if (!product || product.status !== "published" || !product.isAvailable) throw new BadRequestException("That product is not available");
       addDemand(product.id, item.quantity);
       return { productId: product.id, name: product.name, imageUrl: product.imageUrl,
-        quantity: item.quantity, unitPriceKobo: product.discountPriceKobo ?? product.priceKobo };
+        quantity: item.quantity, unitPriceKobo: payNow ? payNowProductPrice(product, rates) : product.discountPriceKobo ?? product.priceKobo };
     }
     const bundle = definitions.find((b) => b.id === item.bundleId);
     if (!bundle || !bundle.active) throw new BadRequestException("That bundle is not available");
@@ -32,9 +34,9 @@ export async function reserveOrderLines(tx: Tx, input: CreateOrderInput["items"]
     const view = describeBundle(bundle, included);
     if (!view.isAvailable) throw new BadRequestException(`${bundle.name} is not available`);
     for (const i of included) addDemand(i.product.id, i.quantity * item.quantity);
-    return { bundleId: bundle.id, name: bundle.name, imageUrl: bundle.imageUrl!, quantity: item.quantity, unitPriceKobo: bundle.bundlePriceKobo!,
+    return { bundleId: bundle.id, name: bundle.name, imageUrl: bundle.imageUrl!, quantity: item.quantity, unitPriceKobo: payNow ? payNowBundlePrice(bundle, included, rates)! : bundle.bundlePriceKobo!,
       components: included.map(({ product, quantity }) => ({ productId: product.id, name: product.name,
-        imageUrl: product.imageUrl, unit: product.unit, quantity, unitPriceKobo: (product.discountPriceKobo ?? product.priceKobo).toString() })) };
+        imageUrl: product.imageUrl, unit: product.unit, quantity, unitPriceKobo: (payNow ? payNowProductPrice(product, rates) : product.discountPriceKobo ?? product.priceKobo).toString() })) };
   });
   // Aggregate overlapping products across bundles and individual lines before deducting.
   for (const [id, quantity] of demand) {

@@ -25,6 +25,8 @@ export interface CartProduct {
   unit: string;
   /** Discounted price if one is set, otherwise the list price — what the item actually costs. */
   price: number;
+  /** Server-provided price excluding identified insurance for Pay Now. */
+  payNowPrice?: number;
 }
 
 export interface CartLine {
@@ -62,9 +64,9 @@ export function getCart(): CartLine[] {
   return read();
 }
 
-export function totalsOf(lines: CartLine[]): CartTotals {
+export function totalsOf(lines: CartLine[], payNow = false): CartTotals {
   const itemCount = lines.reduce((n, l) => n + l.quantity, 0);
-  const subtotalKobo = lines.reduce((n, l) => n + nairaToKobo(l.product.price) * BigInt(l.quantity), 0n);
+  const subtotalKobo = lines.reduce((n, l) => n + nairaToKobo(payNow ? l.product.payNowPrice ?? l.product.price : l.product.price) * BigInt(l.quantity), 0n);
   const subtotal = Number(subtotalKobo) / 100;
   const deliveryFee = lines.length === 0 ? 0 : DELIVERY_FEE_NAIRA;
   const serviceFee = Number(percentOfKobo(subtotalKobo, SERVICE_FEE_RATE * 100)) / 100;
@@ -112,14 +114,15 @@ export async function refreshCartPrices(): Promise<CartLine[]> {
   const [products, bundles] = await Promise.all([
     initial.some(l => l.product.kind !== "bundle") ? load("products") : [],
     initial.some(l => l.product.kind === "bundle") ? load("bundles") : [],
-  ]) as [Array<{ id: string; price: number; discountPrice: number | null }>, Array<{ id: string; bundlePrice: number | null; ready: boolean }>];
+  ]) as [Array<{ id: string; price: number; discountPrice: number | null; payNowPrice?: number }>, Array<{ id: string; bundlePrice: number | null; payNowPrice?: number | null; ready: boolean }>];
   // Read again so a quantity edit made during the fetch is retained.
   const next = read().map(line => {
     const product = products.find(p => p.id === line.product.id);
     const bundle = bundles.find(p => p.id === line.product.id);
     const price = line.product.kind === "bundle" ? bundle?.ready ? bundle.bundlePrice : null : product ? product.discountPrice ?? product.price : null;
     if (price == null || !Number.isFinite(price) || price <= 0) throw new Error(`${line.product.name} is unavailable. Remove it from the cart to continue.`);
-    return { ...line, product: { ...line.product, price } };
+    const payNowPrice = line.product.kind === "bundle" ? bundle?.payNowPrice : product?.payNowPrice;
+    return { ...line, product: { ...line.product, price, payNowPrice: payNowPrice != null && Number.isFinite(payNowPrice) && payNowPrice > 0 ? payNowPrice : undefined } };
   });
   write(next);
   return next;
