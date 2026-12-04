@@ -13,7 +13,14 @@ import {
   type Db,
 } from "@farmermarket/db";
 import { DB } from "../../db/db.module";
-import { MONO_CLIENT, type MonoClient, type MonoIncome, type MonoTransaction, type RawCapture } from "../integrations/mono/mono.types";
+import {
+  MONO_CLIENT,
+  MonoAccountGoneError,
+  type MonoClient,
+  type MonoIncome,
+  type MonoTransaction,
+  type RawCapture,
+} from "../integrations/mono/mono.types";
 import { ANALYSIS_VERSION, analyseBank, type BankAnalysis } from "../kyc/bank-analysis";
 import { prepareTransactions } from "./transaction-dedupe";
 import { rawExpiry, rawStorageEnabled, retentionConfig, sealRaw, transactionCutoff } from "./raw-response";
@@ -38,6 +45,11 @@ export interface SyncResult {
   analysis: BankAnalysis;
   /** True when Mono gave nothing usable and the previous analysis was kept. */
   preserved: boolean;
+  /**
+   * True when Mono no longer has the account. It is now marked disconnected and
+   * released from the profile, so the customer can be asked to link again.
+   */
+  disconnected: boolean;
   summaryId: string | null;
   summaryVersion: number | null;
   transactionsFetched: number;
@@ -202,6 +214,8 @@ export class MonoSyncService {
         employer: profile?.employer ?? null,
       },
     );
+    // Mono no longer knows the account: no retry will ever succeed.
+    const gone = detailsR.status === "rejected" && detailsR.reason instanceof MonoAccountGoneError;
     const usable = analysis.source !== "unavailable";
     const allFailed = detailsR.status === "rejected" && incomeR.status === "rejected" && txR.status === "rejected";
     const status: SyncResult["status"] = allFailed || !usable ? "failed" : errors.length ? "partial" : "success";
@@ -231,6 +245,7 @@ export class MonoSyncService {
           income,
           analysis,
           usable,
+          gone,
           previousAnalysis: (profile?.bankAnalysis ?? null) as BankAnalysis | null,
           bankLinkedAt: profile?.bankLinkedAt ?? null,
           prepared,
@@ -263,6 +278,7 @@ export class MonoSyncService {
     income: MonoIncome | null;
     analysis: BankAnalysis;
     usable: boolean;
+    gone: boolean;
     previousAnalysis: BankAnalysis | null;
     bankLinkedAt: Date | null;
     prepared: ReturnType<typeof prepareTransactions>;
@@ -295,9 +311,23 @@ export class MonoSyncService {
                 balanceRetrievedAt: details.balanceKobo == null ? account.balanceRetrievedAt : now,
               }
             : {}),
+          // Gone on Mono's side → disconnected (scheduled syncs and direct
+          // debit skip it). A fresh link of the same account revives it.
+          ...(p.gone && account.status !== "disconnected" ? { status: "disconnected" as const, statusChangedAt: now } : {}),
+          ...(!p.gone && p.trigger === "link" && account.status !== "active" ? { status: "active" as const, statusChangedAt: now } : {}),
           updatedAt: now,
         })
         .where(eq(bankAccounts.id, account.id));
+
+      // Release the profile's link so a credit officer can ask for a new one.
+      // The stored transactions and analysis stay; only the dead id goes. The
+      // old request is cleared too — re-asking is the officer's call.
+      if (p.gone) {
+        await tx
+          .update(applicantProfiles)
+          .set({ monoAccountId: null, bankLinkedAt: null, bankLinkRequestedAt: null, updatedAt: now })
+          .where(and(eq(applicantProfiles.userId, userId), eq(applicantProfiles.monoAccountId, monoAccountId)));
+      }
 
       // Sync log first: everything below points at it.
       const inserted = await this.upsertTransactions(tx, account.id, userId, monoAccountId, p.prepared, now);
@@ -381,6 +411,7 @@ export class MonoSyncService {
           bankAccountId: account.id,
           analysis: kept,
           preserved: true,
+          disconnected: p.gone,
           summaryId: null,
           summaryVersion: null,
           transactionsFetched: p.prepared.length,
@@ -435,6 +466,7 @@ export class MonoSyncService {
         bankAccountId: account.id,
         analysis: a,
         preserved: false,
+        disconnected: p.gone,
         summaryId: summary.id,
         summaryVersion: v,
         transactionsFetched: p.prepared.length,

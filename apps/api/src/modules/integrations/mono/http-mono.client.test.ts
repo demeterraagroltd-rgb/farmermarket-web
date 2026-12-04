@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BadRequestException } from "@nestjs/common";
 import { HttpMonoClient } from "./http-mono.client";
+import { MonoAccountGoneError } from "./mono.types";
 
 // Regression coverage for a real production failure: every sync's transactions
 // call was rejected by Mono as "Incomplete period range" because the request
@@ -96,6 +97,14 @@ describe("HttpMonoClient", () => {
       global.fetch = mockFetch({ status: "failed", message: "account disconnected" });
       const client = new HttpMonoClient("sk_test");
       await expect(client.getAccountDetails("acc_1")).rejects.toThrow(/Mono: account disconnected/);
+    });
+
+    it("flags an account Mono no longer has, and nothing else", async () => {
+      global.fetch = mockFetch({ status: "failed", message: "This account does not exist." }, false, 404);
+      await expect(new HttpMonoClient("sk_test").getAccountDetails("acc_1")).rejects.toThrow(MonoAccountGoneError);
+
+      global.fetch = mockFetch({ message: "Incomplete period range" }, false, 400);
+      await expect(new HttpMonoClient("sk_test").getAccountDetails("acc_1")).rejects.not.toThrow(MonoAccountGoneError);
     });
 
     it("getIncome swallows an error rather than failing the whole sync", async () => {

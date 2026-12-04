@@ -1,10 +1,11 @@
 import { BadRequestException, Logger } from "@nestjs/common";
-import type {
-  MonoAccountDetails,
-  MonoClient,
-  MonoIncome,
-  MonoTransaction,
-  RawCapture,
+import {
+  MonoAccountGoneError,
+  type MonoAccountDetails,
+  type MonoClient,
+  type MonoIncome,
+  type MonoTransaction,
+  type RawCapture,
 } from "./mono.types";
 
 const DEFAULT_BASE_URL = "https://api.withmono.com";
@@ -62,6 +63,7 @@ export class HttpMonoClient implements MonoClient {
     if (!res.ok || (body as { status?: string }).status === "failed") {
       const msg = (body as { message?: string }).message || raw.slice(0, 200) || `HTTP ${res.status}`;
       this.log.warn(`[mono] ${init.method ?? "GET"} ${path} → ${res.status}: ${msg}`);
+      if (/account does not exist/i.test(msg)) throw new MonoAccountGoneError(`Mono: ${msg}`);
       throw new BadRequestException(`Mono: ${msg}`);
     }
     onRaw?.(body);

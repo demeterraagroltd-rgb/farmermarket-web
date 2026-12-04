@@ -493,7 +493,7 @@ export class KycService {
       );
     }
 
-    const { analysis, preserved } = await this.monoSync.sync({
+    const { analysis, preserved, disconnected } = await this.monoSync.sync({
       userId,
       monoAccountId: profile.monoAccountId,
       trigger: "admin",
@@ -504,8 +504,13 @@ export class KycService {
       action: "customer.bank_data_refreshed",
       targetType: "user",
       targetId: userId,
-      metadata: { source: analysis.source, keptPreviousData: preserved },
+      metadata: { source: analysis.source, keptPreviousData: preserved, disconnected },
     });
+    if (disconnected) {
+      throw new BadRequestException(
+        "Mono no longer has this customer's bank account, so the link has been removed. Their earlier bank data is kept — request a new bank link to refresh it.",
+      );
+    }
     return { refreshed: !preserved, keptPreviousData: preserved, analysis };
   }
 

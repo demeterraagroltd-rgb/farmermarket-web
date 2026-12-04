@@ -3,7 +3,16 @@
 // integration. Base URL https://api.withmono.com, auth via the `mono-sec-key`
 // header (the secret key), never exposed to a client.
 
+import { BadRequestException } from "@nestjs/common";
+
 export const MONO_CLIENT = Symbol("MONO_CLIENT");
+
+/**
+ * Mono has no record of the account id we hold ("This account does not
+ * exist.") — linked under another app or key, or removed on Mono's side. It
+ * will never come back; the customer has to link again.
+ */
+export class MonoAccountGoneError extends BadRequestException {}
 
 export interface MonoAccountDetails {
   accountId: string;

@@ -22,7 +22,7 @@ import { latestIdentityChecks } from "./identity-verifications";
 import { FakeMonoClient } from "../integrations/mono/fake-mono.client";
 import { FakeLookupClient } from "../integrations/mono-lookup/fake-lookup.client";
 import { encryptSecret } from "../../common/crypto/reversible-secret";
-import type { MonoClient, MonoTransaction } from "../integrations/mono/mono.types";
+import { MonoAccountGoneError, type MonoClient, type MonoTransaction } from "../integrations/mono/mono.types";
 
 const any = {} as never;
 const DAY = 86_400_000;
@@ -293,6 +293,59 @@ describe("Mono persistence (real Postgres)", () => {
       const [log] = await db.select().from(monoSyncLogs).where(eq(monoSyncLogs.userId, userId));
       expect(log.errorMessage).toContain("income");
       expect((log.endpoints as { income: string }).income).toBe("error");
+    });
+  });
+
+  // ── when Mono no longer has the account ────────────────────────────────
+
+  describe("when Mono says the account does not exist", () => {
+    const gone = (): MonoClient => {
+      const err = async () => {
+        throw new MonoAccountGoneError("Mono: This account does not exist.");
+      };
+      return { live: true, exchangeToken: async () => ({ accountId: "acc_gone" }), getAccountDetails: err, getTransactions: err, getIncome: async () => null };
+    };
+
+    it("disconnects the account and releases the profile link, keeping the old data", async () => {
+      const userId = await seed({ bankLinkRequestedAt: new Date() });
+      await db.update(applicantProfiles).set({ monoAccountId: "acc_gone" }).where(eq(applicantProfiles.userId, userId));
+      await syncSvc().sync({ userId, monoAccountId: "acc_gone", trigger: "link" });
+
+      const r = await syncSvc(gone()).sync({ userId, monoAccountId: "acc_gone", trigger: "admin", staffId });
+      expect(r.disconnected).toBe(true);
+      expect(r.preserved).toBe(true);
+
+      const [acct] = await db.select().from(bankAccounts).where(eq(bankAccounts.monoAccountId, "acc_gone"));
+      expect(acct.status).toBe("disconnected");
+      expect(acct.statusChangedAt).not.toBeNull();
+
+      const [p] = await db.select().from(applicantProfiles).where(eq(applicantProfiles.userId, userId));
+      expect(p).toMatchObject({ monoAccountId: null, bankLinkedAt: null, bankLinkRequestedAt: null });
+      expect(p.bankAnalysis).not.toBeNull(); // the last good analysis stays
+      expect(await count(bankTransactions, eq(bankTransactions.userId, userId))).toBe(12);
+    });
+
+    it("tells the staff member, and then lets them request a new link", async () => {
+      const kyc = new KycService(db, any, { send: async () => undefined } as never, any, gone(), any, new MonoSyncService(db, gone()));
+      const userId = await seed({ monoAccountId: "acc_gone_staff", email: "ada@example.com" });
+      await syncSvc().sync({ userId, monoAccountId: "acc_gone_staff", trigger: "link" });
+      // Out of the refresh cooldown: last synced yesterday.
+      const yesterday = new Date(Date.now() - DAY);
+      await db.update(bankAccounts).set({ lastSyncedAt: yesterday, lastSyncAttemptAt: yesterday }).where(eq(bankAccounts.monoAccountId, "acc_gone_staff"));
+
+      await expect(kyc.refreshBankDataForStaff(staffId, userId)).rejects.toThrow(/no longer has this customer's bank account/i);
+      await expect(kyc.requestBankLink(staffId, userId)).resolves.not.toThrow();
+    });
+
+    it("an ordinary outage does not disconnect anything", async () => {
+      const userId = await seed({ monoAccountId: "acc_blip" });
+      await syncSvc().sync({ userId, monoAccountId: "acc_blip", trigger: "link" });
+      const r = await syncSvc(emptyMono).sync({ userId, monoAccountId: "acc_blip", trigger: "webhook" });
+      expect(r.disconnected).toBe(false);
+      const [acct] = await db.select().from(bankAccounts).where(eq(bankAccounts.monoAccountId, "acc_blip"));
+      expect(acct.status).toBe("active");
+      const [p] = await db.select().from(applicantProfiles).where(eq(applicantProfiles.userId, userId));
+      expect(p.monoAccountId).toBe("acc_blip");
     });
   });
 
