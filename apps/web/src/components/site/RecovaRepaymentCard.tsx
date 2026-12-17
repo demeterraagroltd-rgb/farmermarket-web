@@ -68,7 +68,7 @@ export function RecovaRepaymentCard({ orderId }: { orderId: string }) {
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {error?.toLowerCase().includes("bvn") && <a href="/account#bvn-verification" className="inline-block text-sm font-semibold text-primary underline">Re-enter your BVN in your account</a>}
     {!data && <button className={button} disabled={busy} onClick={() => void load()}>Load repayment setup</button>}
-    {data && !data.eligible && <p className="text-sm text-text-muted">Repayment setup isn't available for this order.</p>}
+    {data && !data.eligible && <p className="text-sm text-text-muted">Repayment setup isn&apos;t available for this order.</p>}
     {data?.eligible && !done && <p className="text-sm font-semibold text-text-dark">Set this up now: we approve your order once your repayment mandate is active.</p>}
     {consent && <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
       <p className="font-semibold">{labels[consent.status] ?? "Awaiting verification"}</p>
@@ -77,7 +77,7 @@ export function RecovaRepaymentCard({ orderId }: { orderId: string }) {
       <ul>{consent.schedule.map(row => <li key={row.dueDate}>{formatDate(row.dueDate)}: {formatNairaAmount(row.amount)}</li>)}</ul>
       {consent.approvalUrl && !done && <a className="inline-block font-semibold text-primary underline" href={consent.approvalUrl} target="_blank" rel="noopener noreferrer">Continue authorization on Recova</a>}
       {consent.status === "needs_review" && <p>We could not confirm the request outcome. Contact support with your loan reference. Do not start another request.</p>}
-      {done && <p>You're all set for this order. Recova has confirmed your mandate, so there is nothing more to do. Repayments will be collected on the dates above.</p>}
+      {done && <p>You&apos;re all set for this order. Recova has confirmed your mandate, so there is nothing more to do. Repayments will be collected on the dates above.</p>}
       {consent.status !== "draft" && !done && <button className={button} disabled={busy} onClick={() => void action("refresh")}>Check authorization status</button>}
     </div>}
     {data?.eligible && (!consent || consent.status === "draft") && <>
