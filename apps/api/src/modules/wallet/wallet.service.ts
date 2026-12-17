@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { koboToNaira, nairaToKobo } from "@farmermarket/core";
 import {
+  auditLogs,
   creditProfiles,
   debitAttempts,
   orders,
@@ -175,28 +176,96 @@ export class WalletService {
   }
 
   // Staff-initiated equivalent (dashboard collections) — same money movement,
-  // any customer's schedule, no caller-scope check.
-  async recordRepayment(scheduleId: string, amountNaira: number) {
-    return this._recordRepayment(scheduleId, amountNaira, undefined);
+  // any customer's schedule, no caller-scope check. With `by`, the payment is
+  // attributed to that staff member in the audit log along with their note
+  // (e.g. "Recova ref RCV-123, paid 12 Dec") — how a payment we never got a
+  // webhook for is put on the books.
+  async recordRepayment(scheduleId: string, amountNaira: number, by?: { staffId: string; note?: string }) {
+    const amountKobo = nairaToKobo(amountNaira);
+    const receipt = await this.db.transaction(async (tx) => {
+      await this.assertNoDebitInFlight(tx, [scheduleId]);
+      const receipt = await this.applyRepaymentTx(tx, scheduleId, amountKobo);
+      if (by) {
+        await tx.insert(auditLogs).values({
+          actorStaffId: by.staffId,
+          action: receipt.fullyPaid ? "repayment.marked_paid" : "repayment.recorded",
+          targetType: "repayment_schedule",
+          targetId: scheduleId,
+          metadata: { amountKobo: amountKobo.toString(), note: by.note ?? null, repaymentId: receipt.repaymentId },
+        });
+      }
+      return receipt;
+    });
+    await this.sendReceipt(receipt);
+    return { success: true, fullyPaid: receipt.fullyPaid };
+  }
+
+  /**
+   * Staff: the customer has paid off this whole credit — every installment
+   * still open on the order is recorded as paid in full, in one transaction.
+   * For when the money arrived somewhere our records can't see (a Recova
+   * deduction whose webhook never came, a bank transfer, cash). Once settled,
+   * the installments drop out of collections, so no more reminders or
+   * overdue notices go out for them.
+   */
+  async settleOrderByStaff(staffId: string, orderId: string, note: string) {
+    const result = await this.db.transaction(async (tx) => {
+      const open = await tx
+        .select({ id: repaymentSchedules.id, amountKobo: repaymentSchedules.amountKobo, amountPaidKobo: repaymentSchedules.amountPaidKobo })
+        .from(repaymentSchedules)
+        .where(and(eq(repaymentSchedules.orderId, orderId), eq(repaymentSchedules.isPaid, false)))
+        .orderBy(asc(repaymentSchedules.installmentNumber))
+        .for("update");
+      if (open.length === 0) {
+        throw new BadRequestException("Nothing is outstanding on this credit — it's already settled.");
+      }
+      await this.assertNoDebitInFlight(tx, open.map((o) => o.id));
+
+      let totalKobo = 0n;
+      let last: RepaymentReceipt | null = null;
+      for (const o of open) {
+        const owed = o.amountKobo - o.amountPaidKobo;
+        if (owed <= 0n) continue;
+        last = await this.applyRepaymentTx(tx, o.id, owed);
+        totalKobo += owed;
+      }
+      await tx.insert(auditLogs).values({
+        actorStaffId: staffId,
+        action: "credit.settled_manually",
+        targetType: "order",
+        targetId: orderId,
+        metadata: { note, installments: open.length, amountKobo: totalKobo.toString(), scheduleIds: open.map((o) => o.id) },
+      });
+      return { installments: open.length, totalKobo, last };
+    });
+    // One receipt for the settlement, not one per installment.
+    if (result.last) await this.sendReceipt({ ...result.last, amountKobo: result.totalKobo });
+    return { success: true, installmentsSettled: result.installments, amountNaira: koboToNaira(result.totalKobo) };
   }
 
   private async _recordRepayment(scheduleId: string, amountNaira: number, expectedUserId?: string) {
     const amountKobo = nairaToKobo(amountNaira);
     const receipt = await this.db.transaction(async (tx) => {
-      // A debit already on its way to the customer's bank will credit this
-      // installment when it lands; paying it by hand meanwhile would collect twice.
-      const inFlight = await tx
-        .select({ id: debitAttempts.id })
-        .from(debitAttempts)
-        .where(and(eq(debitAttempts.repaymentScheduleId, scheduleId), inArray(debitAttempts.status, ["initiated", "processing"])))
-        .limit(1);
-      if (inFlight.length > 0) {
-        throw new ConflictException("An automatic debit for this installment is in progress — please wait for it to complete.");
-      }
+      await this.assertNoDebitInFlight(tx, [scheduleId]);
       return this.applyRepaymentTx(tx, scheduleId, amountKobo, expectedUserId);
     });
     await this.sendReceipt(receipt);
     return { success: true };
+  }
+
+  /**
+   * A debit already on its way to the customer's bank will credit its
+   * installment when it lands; paying it by hand meanwhile would collect twice.
+   */
+  private async assertNoDebitInFlight(tx: Tx, scheduleIds: string[]) {
+    const inFlight = await tx
+      .select({ id: debitAttempts.id })
+      .from(debitAttempts)
+      .where(and(inArray(debitAttempts.repaymentScheduleId, scheduleIds), inArray(debitAttempts.status, ["initiated", "processing"])))
+      .limit(1);
+    if (inFlight.length > 0) {
+      throw new ConflictException("An automatic debit for this installment is in progress — please wait for it to complete.");
+    }
   }
 
   /**

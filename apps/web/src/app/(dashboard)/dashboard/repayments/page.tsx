@@ -59,7 +59,13 @@ export default function RepaymentsPage() {
   const [rows, setRows] = useState<Repayment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bucket, setBucket] = useState<Repayment["bucket"] | "all">("all");
-  const [busyId, setBusyId] = useState<string | null>(null);
+  // Staff marking money received outside the app (e.g. a Recova deduction
+  // whose confirmation never reached us) — one installment, or the whole credit.
+  const [marking, setMarking] = useState<{ row: Repayment; scope: "installment" | "credit" } | null>(null);
+  const [markAmount, setMarkAmount] = useState("");
+  const [markNote, setMarkNote] = useState("");
+  const [markBusy, setMarkBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [collectRun, setCollectRun] = useState<CollectionRun | null>(null);
   const [collectBusy, setCollectBusy] = useState(false);
 
@@ -106,22 +112,55 @@ export default function RepaymentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function recordPayment(r: Repayment) {
-    setBusyId(r.id);
+  function startMarking(row: Repayment, scope: "installment" | "credit") {
+    setMarking({ row, scope });
+    setMarkAmount(String(row.amountDue));
+    setMarkNote("");
+    setNotice(null);
+    setError(null);
+  }
+
+  async function confirmMarking() {
+    if (!marking) return;
+    const { row, scope } = marking;
+    const amount = Number(markAmount);
+    if (scope === "installment" && !(amount > 0 && amount <= row.amountDue)) {
+      setError(`Enter an amount between ₦1 and ${NGN.format(row.amountDue)}.`);
+      return;
+    }
+    if (markNote.trim().length < 3) {
+      setError("Add a note saying how you know it was paid (e.g. the Recova reference).");
+      return;
+    }
+    setMarkBusy(true);
+    setError(null);
     try {
-      const res = await apiFetch(`/v1/admin/repayments/${r.id}/record`, {
-        method: "POST",
-        body: JSON.stringify({ amountNaira: r.amountDue }),
-      });
-      if (!res.ok) {
-        const body = await res.json();
-        throw new Error(body.message ?? "Failed to record payment");
-      }
+      const res =
+        scope === "credit"
+          ? await apiFetch(`/v1/admin/repayments/orders/${row.orderId}/settle`, {
+              method: "POST",
+              body: JSON.stringify({ note: markNote.trim() }),
+            })
+          : await apiFetch(`/v1/admin/repayments/${row.id}/record`, {
+              method: "POST",
+              body: JSON.stringify({ amountNaira: amount, note: markNote.trim() }),
+            });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message ?? "Couldn't record the payment");
+      const who = row.buyerName ?? "the customer";
+      setNotice(
+        scope === "credit"
+          ? `${who}'s credit is settled — ${body.installmentsSettled} installment${body.installmentsSettled === 1 ? "" : "s"} marked paid. No more reminders will go out for it.`
+          : body.fullyPaid
+            ? `Installment ${row.installmentNumber}/${row.totalInstallments} for ${who} marked paid. No more reminders will go out for it.`
+            : `${NGN.format(amount)} recorded against installment ${row.installmentNumber}/${row.totalInstallments} for ${who}; the rest is still owed.`,
+      );
+      setMarking(null);
       load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to record payment");
+      setError(err instanceof Error ? err.message : "Couldn't record the payment");
     } finally {
-      setBusyId(null);
+      setMarkBusy(false);
     }
   }
 
@@ -129,6 +168,17 @@ export default function RepaymentsPage() {
     const t: Record<string, number> = {};
     for (const r of rows ?? []) t[r.bucket] = (t[r.bucket] ?? 0) + r.amountDue;
     return t;
+  }, [rows]);
+
+  // What's still owed on each credit (order), for "Settle whole credit".
+  const openByOrder = useMemo(() => {
+    const m = new Map<string, { count: number; amount: number }>();
+    for (const r of rows ?? []) {
+      if (r.isPaid) continue;
+      const e = m.get(r.orderId) ?? { count: 0, amount: 0 };
+      m.set(r.orderId, { count: e.count + 1, amount: e.amount + r.amountDue });
+    }
+    return m;
   }, [rows]);
 
   const visible = useMemo(
@@ -152,6 +202,70 @@ export default function RepaymentsPage() {
         }
       />
       {error && <p className="text-sm text-error">{error}</p>}
+      {notice && <p className="text-sm text-success">{notice}</p>}
+
+      {marking && (
+        <Card className="p-4">
+          <p className="text-sm font-semibold text-text-dark">
+            {marking.scope === "credit"
+              ? `Settle whole credit — ${marking.row.buyerName ?? "customer"}`
+              : `Mark installment ${marking.row.installmentNumber}/${marking.row.totalInstallments} paid — ${marking.row.buyerName ?? "customer"}`}
+          </p>
+          <p className="mt-1 text-sm text-text-medium">
+            {marking.scope === "credit"
+              ? (() => {
+                  const open = openByOrder.get(marking.row.orderId);
+                  return `All ${open?.count ?? 0} open installment${open?.count === 1 ? "" : "s"} on this ${marking.row.bnplPlanName} credit (${NGN.format(open?.amount ?? 0)}) will be marked paid in full.`;
+                })()
+              : `Use this when the customer has paid but we never got the confirmation (for example a missed Recova notification). ${NGN.format(marking.row.amountDue)} is still owed on this installment.`}{" "}
+            The customer gets a &ldquo;Repayment received&rdquo; email, their credit is freed up, and reminders stop. Your
+            name and note are kept in the audit log.
+          </p>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            {marking.scope === "installment" && (
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Amount received (₦)
+                <input
+                  type="number"
+                  min={1}
+                  max={marking.row.amountDue}
+                  step="0.01"
+                  value={markAmount}
+                  onChange={(e) => setMarkAmount(e.target.value)}
+                  className="w-40 rounded-[var(--radius-sm)] border border-dark-border/60 px-2.5 py-1.5 text-sm font-normal text-text-dark"
+                />
+              </label>
+            )}
+            <label className="flex min-w-64 flex-1 flex-col gap-1 text-xs font-semibold text-text-muted">
+              How do you know it was paid?
+              <input
+                type="text"
+                value={markNote}
+                maxLength={500}
+                placeholder="e.g. Recova ref RCV-1234, deducted 12 Dec"
+                onChange={(e) => setMarkNote(e.target.value)}
+                className="rounded-[var(--radius-sm)] border border-dark-border/60 px-2.5 py-1.5 text-sm font-normal text-text-dark"
+              />
+            </label>
+            <div className="flex gap-2">
+              <button
+                onClick={confirmMarking}
+                disabled={markBusy}
+                className="rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-primary-dark disabled:opacity-50"
+              >
+                {markBusy ? "Saving…" : marking.scope === "credit" ? "Settle credit" : "Mark paid"}
+              </button>
+              <button
+                onClick={() => setMarking(null)}
+                disabled={markBusy}
+                className="rounded-[var(--radius-sm)] border border-dark-border/60 px-3 py-1.5 text-sm font-semibold text-text-medium hover:bg-surface"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {collectRun && (
         <Card className="p-4">
@@ -171,7 +285,7 @@ export default function RepaymentsPage() {
               {(collectRun.held?.length ?? 0) > 0 && (
                 <p className="mt-1 text-sm text-text-medium">
                   {collectRun.held!.length} held back — the customer pays by automatic debit (Recova or Mono) and
-                  the deduction may already have happened. Record the payment once it&apos;s confirmed so their
+                  the deduction may already have happened. Use &ldquo;Mark paid&rdquo; once it&apos;s confirmed so their
                   balance is correct.
                 </p>
               )}
@@ -277,13 +391,23 @@ export default function RepaymentsPage() {
                   </td>
                   <td className="py-2.5 text-right">
                     {!r.isPaid && (
-                      <button
-                        disabled={busyId === r.id}
-                        onClick={() => recordPayment(r)}
-                        className="rounded-[var(--radius-sm)] border border-dark-border/60 px-2.5 py-1 text-xs font-semibold text-text-medium transition-colors hover:bg-surface disabled:opacity-50"
-                      >
-                        Record payment
-                      </button>
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          onClick={() => startMarking(r, "installment")}
+                          className="whitespace-nowrap rounded-[var(--radius-sm)] border border-dark-border/60 px-2.5 py-1 text-xs font-semibold text-text-medium transition-colors hover:bg-surface"
+                        >
+                          Mark paid
+                        </button>
+                        {(openByOrder.get(r.orderId)?.count ?? 0) > 1 && (
+                          <button
+                            onClick={() => startMarking(r, "credit")}
+                            title="Mark every open installment on this credit as paid"
+                            className="whitespace-nowrap rounded-[var(--radius-sm)] border border-dark-border/60 px-2.5 py-1 text-xs font-semibold text-text-medium transition-colors hover:bg-surface"
+                          >
+                            Settle credit
+                          </button>
+                        )}
+                      </div>
                     )}
                   </td>
                 </tr>

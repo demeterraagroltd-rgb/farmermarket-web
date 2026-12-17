@@ -13,10 +13,12 @@ import { timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { webhookEvents, type Db } from "@farmermarket/db";
 import { DB } from "../../db/db.module";
-import { KycService } from "./kyc.service";
 import { DirectDebitService } from "../direct-debit/direct-debit.service";
 
-// Mono posts here when a linked account's data changes / is ready. Auth is
+// Mono posts here when a linked account's data changes / is ready, and for
+// direct-debit (mandate / debit) events. Account-data events are recorded but
+// no longer trigger a re-pull: every pull costs Mono credits, so bank data is
+// refreshed only when staff ask for it (Customer 360 → Refresh bank data). Auth is
 // the `mono-webhook-secret` header compared against MONO_WEBHOOK_SECRET
 // (set the same value in the Mono dashboard). Dedup + replay protection via
 // the unique `webhook_events.event_id`.
@@ -27,7 +29,6 @@ export class MonoWebhookController {
 
   constructor(
     @Inject(DB) private readonly db: Db,
-    private readonly kyc: KycService,
     private readonly directDebit: DirectDebitService,
   ) {}
 
@@ -82,21 +83,8 @@ export class MonoWebhookController {
       }
     }
 
-    if (event === "mono.events.account_connected" || event === "mono.events.account_updated") {
-      const accountId = accountIdOf(body);
-      if (accountId) {
-        // Fire-and-forget: Mono retries on a non-2xx, and the pull can be slow.
-        void this.kyc
-          .refreshBankAnalysisByAccount(accountId)
-          .then(() =>
-            this.db
-              .update(webhookEvents)
-              .set({ processedAt: new Date() })
-              .where(eq(webhookEvents.eventId, eventId)),
-          )
-          .catch((e) => this.log.warn(`refresh for ${accountId} failed: ${e?.message ?? e}`));
-      }
-    }
+    // account_connected / account_updated: kept in webhook_events for the
+    // record, but deliberately not acted on — no automatic Mono pull.
     return { ok: true };
   }
 }

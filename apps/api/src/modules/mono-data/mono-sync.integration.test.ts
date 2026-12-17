@@ -442,33 +442,6 @@ describe("Mono persistence (real Postgres)", () => {
     });
   });
 
-  // ── the webhook path ───────────────────────────────────────────────────
-
-  describe("webhook", () => {
-    it("re-syncs a known account, logged as a webhook, and ignores an unknown one", async () => {
-      const mono = new FakeMonoClient();
-      const kyc = new KycService(db, any, any, any, mono, any, new MonoSyncService(db, mono));
-      const userId = await seed();
-      await syncSvc().sync({ userId, monoAccountId: "acc_hook", trigger: "link" });
-
-      await kyc.refreshBankAnalysisByAccount("acc_hook");
-      const triggers = (await db.select({ t: monoSyncLogs.trigger }).from(monoSyncLogs).where(eq(monoSyncLogs.userId, userId)).orderBy(monoSyncLogs.startedAt)).map((r) => r.t);
-      expect(triggers).toEqual(["link", "webhook"]);
-
-      const before = await count(monoSyncLogs);
-      await kyc.refreshBankAnalysisByAccount("acc_nobody");
-      expect(await count(monoSyncLogs)).toBe(before); // nothing happened
-    });
-
-    it("also finds an account linked before the bank_accounts table existed", async () => {
-      const mono = new FakeMonoClient();
-      const kyc = new KycService(db, any, any, any, mono, any, new MonoSyncService(db, mono));
-      const userId = await seed({ monoAccountId: "acc_legacy" }); // profile column only
-      await kyc.refreshBankAnalysisByAccount("acc_legacy");
-      expect(await count(bankAccounts, eq(bankAccounts.userId, userId))).toBe(1);
-    });
-  });
-
   // ── identity history ───────────────────────────────────────────────────
 
   describe("identity verification history", () => {

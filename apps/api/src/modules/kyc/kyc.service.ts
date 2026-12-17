@@ -254,8 +254,9 @@ export class KycService {
   /**
    * Exchange a Connect widget `code` for a Mono account id, store it on the
    * profile, then pull income/statement data and write the analysis. The
-   * pull runs inline (no worker yet); a Mono webhook re-runs it later if the
-   * data wasn't ready at link time.
+   * pull runs inline (no worker yet). Nothing re-pulls automatically after
+   * this: if the data wasn't ready at link time, staff refresh it from
+   * Customer 360 (each pull costs Mono credits).
    */
   async linkBank(userId: string, code: string) {
     await this.getProfileRow(userId); // 404 if no account
@@ -271,26 +272,6 @@ export class KycService {
 
     const { analysis } = await this.monoSync.sync({ userId, monoAccountId: accountId, trigger: "link" });
     return { linked: true as const, analysisReady: analysis.source !== "unavailable", analysis };
-  }
-
-  /** Webhook path: Mono says an account's data changed — re-pull and re-store. */
-  async refreshBankAnalysisByAccount(monoAccountId: string) {
-    // Known by the bank_accounts table, or — for an account linked before that
-    // table existed — by the legacy profile column.
-    const [account] = await this.db
-      .select({ userId: bankAccounts.userId })
-      .from(bankAccounts)
-      .where(eq(bankAccounts.monoAccountId, monoAccountId))
-      .limit(1);
-    const [profile] = account
-      ? [{ userId: account.userId }]
-      : await this.db
-          .select({ userId: applicantProfiles.userId })
-          .from(applicantProfiles)
-          .where(eq(applicantProfiles.monoAccountId, monoAccountId))
-          .limit(1);
-    if (!profile) return; // an account we don't track — ignore
-    await this.monoSync.sync({ userId: profile.userId, monoAccountId, trigger: "webhook" });
   }
 
   // ── Buyer: documents ────────────────────────────────────────────────────
