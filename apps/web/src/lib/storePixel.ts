@@ -17,7 +17,7 @@ export function connectStorePixel() {
   const browser = window as Window & { fbq?: Pixel; _fbq?: Pixel };
   if (!browser.fbq) {
     const pixel: Pixel = Object.assign(function (...args: unknown[]) {
-      if (pixel.callMethod) pixel.callMethod.apply(pixel, args);
+      if (pixel.callMethod) pixel.callMethod(...args);
       else pixel.queue.push(args);
     }, { queue: [] as unknown[][], loaded: true, version: "2.0" });
     browser.fbq = browser._fbq = pixel;
