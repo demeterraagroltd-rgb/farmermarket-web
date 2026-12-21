@@ -1,6 +1,7 @@
 "use client";
+import { measure } from "../../lib/measure";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SiteHeader } from "../../components/site/SiteHeader";
 import { Card } from "../../components/ui/Card";
@@ -80,6 +81,7 @@ export default function CheckoutPage() {
       router.replace("/cart");
       return;
     }
+
     setLines(cartLines);
     refreshCartPrices().then(setLines).catch(err => setError(err.message));
 
@@ -106,6 +108,22 @@ export default function CheckoutPage() {
       })
       .catch(() => setPlans([]));
   }, [router]);
+
+  const trackedCheckout = useRef(false);
+  useEffect(() => {
+    if (!session || !lines.length) return;
+    const record = () => {
+      if (!trackedCheckout.current && measure("checkout")) {
+        trackedCheckout.current = true;
+      }
+    };
+    const timer = window.setTimeout(record, 0);
+    window.addEventListener("fm:accepted", record);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("fm:accepted", record);
+    };
+  }, [session, lines.length]);
 
   if (!session || lines.length === 0) {
     return (
@@ -202,6 +220,7 @@ export default function CheckoutPage() {
       if (!orderRes.ok) throw new Error(await readError(orderRes));
       const order = await orderRes.json();
 
+      measure("order", order.id);
       clearCart();
       router.push(`/checkout/confirmation?orderId=${order.id}`);
     } catch (err) {

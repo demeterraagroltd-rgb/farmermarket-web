@@ -73,6 +73,8 @@ export function totalsOf(lines: CartLine[], payNow = false): CartTotals {
   return { itemCount, subtotal, deliveryFee, serviceFee, total: subtotal + deliveryFee + serviceFee };
 }
 
+import { measure } from "./measure";
+
 export function addToCart(product: CartProduct, quantity = 1): CartLine[] {
   const lines = read();
   const existing = lines.find((l) => l.product.id === product.id);
@@ -80,6 +82,7 @@ export function addToCart(product: CartProduct, quantity = 1): CartLine[] {
     ? lines.map((l) => (l.product.id === product.id ? { ...l, quantity: l.quantity + quantity } : l))
     : [...lines, { product, quantity }];
   write(next);
+  measure("cart");
   return next;
 }
 

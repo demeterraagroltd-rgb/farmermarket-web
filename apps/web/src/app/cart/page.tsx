@@ -124,7 +124,7 @@ export default function CartPage() {
 
                 {!session ? (
                   <div className="mt-5 flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-sm text-text-medium">Sign in to check out with your credit limit.</p>
+                    <p className="text-sm text-text-medium">Sign in to check out. New here? <Link className="font-semibold text-primary underline" href="/apply">Complete your profile</Link> first, even for pay-now orders.</p>
                     <Button onClick={() => router.push("/account/login?next=/cart")}>Sign in</Button>
                   </div>
                 ) : !verified ? (

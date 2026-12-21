@@ -1,4 +1,5 @@
 "use client";
+import { measure } from "../../lib/measure";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -243,6 +244,7 @@ export default function ApplyPage() {
 
   async function resumeDraft() {
     if (!resumable) return;
+    measure("apply");
     setForm(resumable.form);
     setUserId(resumable.userId);
     // The account step persists the customer session; pick the token back up.
@@ -266,6 +268,7 @@ export default function ApplyPage() {
   }
 
   function choosePath(value: string) {
+    measure("apply");
     update("employmentType", value);
     setStepError(null);
     setStep(1);
@@ -458,6 +461,7 @@ export default function ApplyPage() {
         });
       }
       clearDraft();
+      measure("submission", undefined, token);
       setSubmitted(true);
     } catch (err) {
       setStepError(err instanceof Error ? err.message : "Submission failed.");

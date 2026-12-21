@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { ChatLink } from "./ChatLink";
 import { effectivePrice, type Category, type Product } from "../../lib/catalog";
 import { fetchBundles, type Bundle } from "../../lib/bundles";
 import { formatNairaAmount } from "../../lib/format";
@@ -79,6 +80,7 @@ export function HomeStorefront() {
         </div>
       </div>
       <nav className="flex justify-start gap-6 overflow-x-auto border-t border-gray-100 px-4 py-3 text-xs font-medium sm:justify-center sm:text-sm" aria-label="Main navigation">
+        <ChatLink />
         <Link href="/marketplace" className="shrink-0 hover:text-primary">Shop groceries</Link>
         <Link href={categoryHref("Bundles")} className="shrink-0 hover:text-primary">Bundles</Link>
         <a href="#how-it-works" className="shrink-0 hover:text-primary">How credit works</a>

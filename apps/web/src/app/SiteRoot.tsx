@@ -1,3 +1,5 @@
+import { StoreChat } from "../components/site/StoreChat";
+import { Campaigns } from "../components/Campaigns";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
@@ -18,7 +20,7 @@ const inter = Inter({
 });
 
 const SHARE_IMAGE = "https://res.cloudinary.com/hr9pb13k/image/upload/v1787874543/WhatsApp_Image_2026-08-23_at_2.28.28_PM.jpg";
-const SITE_URL = "https://farmermarket-web-api.vercel.app";
+const SITE_URL = "https://www.farmermarket.ng";
 
 export const metadata: Metadata = {
   title: "Farmer Market — Buy Food Now, Pay Later",
@@ -44,10 +46,30 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export function SiteRoot({ children, home = false }: { children: React.ReactNode; home?: boolean }) {
   return (
     <html lang="en" className={inter.variable}>
-      <body>{children}</body>
+      {home && <head>
+        <script dangerouslySetInnerHTML={{__html: `
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){window.dataLayer.push(arguments);}
+          var allowed = false;
+          try { allowed = localStorage.getItem('fm.measure') === 'yes'; } catch {}
+          var mode = allowed ? 'granted' : 'denied';
+          gtag('consent','default',{analytics_storage:mode,ad_storage:mode,ad_user_data:mode,ad_personalization:mode});
+          window.dataLayer.push({'gtm.start':Date.now(),event:'gtm.js'});
+          var tag = document.createElement("script");
+          tag.async = true;
+          tag.src = "https://www.googletagmanager.com/gtm.js?id=GTM-WNKSFCQC";
+          document.head.appendChild(tag);
+        `}} />
+
+      </head>}
+      <body><Campaigns />{children}<StoreChat /></body>
     </html>
   );
+}
+
+export default function Layout({children}: {children: React.ReactNode}) {
+  return <SiteRoot>{children}</SiteRoot>;
 }

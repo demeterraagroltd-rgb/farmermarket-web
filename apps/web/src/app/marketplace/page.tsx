@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ChatLink } from "../../components/site/ChatLink";
 import { SiteHeader } from "../../components/site/SiteHeader";
 import { formatNairaAmount } from "../../lib/format";
 import { effectivePrice, type Category, type Product } from "../../lib/catalog";
@@ -89,7 +90,7 @@ export default function MarketplacePage() {
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 2500); return () => clearTimeout(timer); }, [notice]);
   const visibleProducts = useMemo(() => products?.filter((p) => (!activeCategory || p.category === activeCategory) && `${p.name} ${p.brand} ${p.category}`.toLowerCase().includes(query.toLowerCase().trim())), [products, activeCategory, query]);
 
-  return <><SiteHeader /><main className="min-h-screen bg-white px-4 pb-16 pt-5 text-[#092c23] sm:px-6"><div className="mx-auto max-w-[1120px]">
+  return <><SiteHeader /><div className="flex justify-end gap-4 px-5 text-sm"><ChatLink /></div><main className="min-h-screen bg-white px-4 pb-16 pt-5 text-[#092c23] sm:px-6"><div className="mx-auto max-w-[1120px]">
     <div className="mb-4 flex items-center gap-3 sm:gap-5">
       <label className="flex min-w-0 flex-1 items-center gap-3 rounded-full bg-[#f3f4f3] px-4 py-4 focus-within:ring-2 focus-within:ring-[#006440] sm:px-6"><Icon name="search" /><input type="search" placeholder="Search for products (e.g. rice, oil, beans...)" aria-label="Search products" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full bg-transparent text-sm outline-none sm:text-base" /></label>
       <Link href="/cart" className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#f0f2f0] sm:h-14 sm:w-14" aria-label={`Shopping cart, ${cartCount} items`}><Icon name="cart" />{cartCount > 0 && <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-[#f7b731] px-1 text-xs text-white">{cartCount}</span>}</Link>

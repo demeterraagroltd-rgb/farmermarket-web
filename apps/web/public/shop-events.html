@@ -1,0 +1,42 @@
+<!doctype html><meta name="referrer" content="no-referrer">
+<script>
+const ids = new URLSearchParams(location.hash.slice(1));
+const pixel = ids.get("pixel"), ga = ids.get("ga");
+function load(src) {
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = src;
+  document.head.append(script);
+}
+const managed = ids.get("gtm") === "GTM-WNKSFCQC";
+if (managed) {
+  window.dataLayer = [{"gtm.start": Date.now(), event: "gtm.js"}];
+  load("https://www.googletagmanager.com/gtm.js?id=GTM-WNKSFCQC");
+}
+if (/^\d+$/.test(pixel)) {
+  const fbq = window.fbq = function(){fbq.callMethod ? fbq.callMethod.apply(fbq, arguments) : fbq.queue.push(arguments)};
+  fbq.queue = []; fbq.push = fbq; fbq.loaded = true; fbq.version = "2.0";
+  fbq("set","autoConfig",false,pixel);
+  fbq("init",pixel);
+  load("https://connect.facebook.net/en_US/fbevents.js");
+}
+if (!managed && /^G-[A-Z0-9]+$/.test(ga)) {
+  window.dataLayer = [];
+  window.gtag = function(){dataLayer.push(arguments)};
+  gtag("js",new Date());
+  gtag("config",ga,{send_page_view:false});
+  load("https://www.googletagmanager.com/gtag/js?id="+ga);
+}
+const events = new Map([
+  ["visit",["PageView","page_view"]],["product",["ViewContent","view_item"]],
+  ["cart",["AddToCart","add_to_cart"]],["checkout",["InitiateCheckout","begin_checkout"]],
+  ["order",["OrderPlaced","order_placed"]]
+]);
+addEventListener("message", e => {
+  if (e.source !== parent || !events.has(e.data)) return;
+  const [meta,google] = events.get(e.data);
+  window.fbq?.(e.data==="order"?"trackCustom":"track",meta);
+  if (managed) window.dataLayer.push({event:google});
+  else window.gtag?.("event",google);
+});
+</script>
