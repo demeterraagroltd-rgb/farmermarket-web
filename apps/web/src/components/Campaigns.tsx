@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { choiceKey, measure, visitKey } from "../lib/measure";
+import { connectStorePixel, pixelId } from "../lib/storePixel";
 import { getCart } from "../lib/cart";
 
 export function Campaigns() {
@@ -21,8 +22,9 @@ export function Campaigns() {
 
   useEffect(() => {
     if (!visible || choice !== "yes") return;
-    // Isolate optional vendor scripts from account storage and form fields.
-    const pixel = process.env.NEXT_PUBLIC_META_PIXEL_ID || "";
+    const storefront = ["/", "/groceries", "/cart", "/marketplace"].includes(path) || path.startsWith("/marketplace/");
+    const disconnect = storefront ? connectStorePixel() : undefined;
+    const pixel = path === "/checkout" ? pixelId : "";
     const ga = process.env.NEXT_PUBLIC_GA_ID || "";
     const frame = document.createElement("iframe");
     const queue: string[] = [];
@@ -44,7 +46,7 @@ export function Campaigns() {
     window.dispatchEvent(new Event("fm:accepted"));
     if (path !== "/checkout/confirmation") measure("visit");
     if (path.startsWith("/marketplace/")) measure("product");
-    return () => { window.removeEventListener("fm:shop",track); frame.remove(); };
+    return () => { disconnect?.(); window.removeEventListener("fm:shop",track); frame.remove(); };
   },[choice,path,visible]);
 
   function choose(value:string) {
