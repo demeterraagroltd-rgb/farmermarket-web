@@ -32,17 +32,22 @@ function Campaign({row:r}:{row:Row}) {
 
 export default function Marketing() {
   const [rows,setRows] = useState<Row[]>();
-  const [error,setError] = useState(false);
+  const [error,setError] = useState<number>();
   useEffect(()=>{
     apiFetch("/v1/campaigns",{cache:"no-store"}).then(async res=>{
-      if(!res.ok) throw Error();
+      if(!res.ok) { setError(res.status); return; }
       setRows(await res.json());
-    }).catch(()=>setError(true));
+    }).catch(()=>setError(500));
   },[]);
+  if(error===401 || error===403) return <main className="p-6">
+    <h1 className="text-xl font-bold">Marketing reports</h1>
+    {error===401 ? <p className="mt-3">Your staff session is missing or expired. <a className="font-semibold text-emerald-800 underline" href="/login">Sign in as staff</a> and open Marketing.</p>
+      : <p className="mt-3">This report requires an admin or super admin account.</p>}
+  </main>;
   return <main className="p-5 text-slate-900">
     <h1 className="text-2xl font-bold">Marketing · Last 30 days</h1>
     <button className="my-3 rounded-lg border bg-white px-4 py-2 text-sm font-semibold" onClick={()=>location.reload()}>Refresh reports</button>
-    <Channels />
+    {(rows || error) && <Channels />}
     <p className="mt-2 max-w-3xl text-sm">Consenting browsers only. Each tagged visit gets seven days of credit until another tagged visit. Delivered value includes order fees. Spend stays on this screen and clears on refresh.</p>
     {error ? <p role="alert">Campaign data unavailable. Check access and API deployment.</p> :
       !rows ? <p>Loading…</p> : !rows.length ? <p className="py-6">No campaign events yet.</p> :
