@@ -42,6 +42,7 @@ import { MonoSyncService } from "../mono-data/mono-sync.service";
 import { consecutiveFailures, decideRefresh } from "../mono-data/refresh-policy";
 import { recordIdentityVerification } from "../mono-data/identity-verifications";
 import { matchIdentity } from "./identity-match";
+import { ID_DOC_KINDS, MISSING_ID_LABEL, missingProfileFields } from "./requirements";
 import type {
   RegisterInput,
   UpdateKycInput,
@@ -51,27 +52,6 @@ import type {
 } from "./dto/kyc.dto";
 
 const CUSTOMER_ACCESS_TOKEN_TTL = "30d";
-
-// A profile is ready to submit for verification once these are present.
-// NIN used to be deferrable; it no longer is — Mashup needs it alongside the
-// BVN for the no-consent identity check, so it's required from here on.
-// Employment details are required too: they're the inputs to income
-// verification and the scorecard (§8), and a file without them can't be
-// underwritten at all. Employment *documents* stay deferrable.
-const REQUIRED_PROFILE_FIELDS: (keyof typeof applicantProfiles.$inferSelect)[] = [
-  "fullName",
-  "dateOfBirth",
-  "bvnHash",
-  "nin",
-  "residentialAddress",
-  "stateOfOrigin",
-  "lgaOfOrigin",
-  "employmentType",
-  "employer",
-  "jobTitle",
-  "netMonthlySalaryKobo",
-];
-const ID_DOC_KINDS = ["id_card", "passport", "drivers_license"] as const;
 
 // Mono gives a BVN consent session ~10 minutes; expire ours no later than
 // that so a stale session fails with our wording rather than theirs.
@@ -210,7 +190,7 @@ export class KycService {
     if (profile.verificationStatus === "verified") {
       throw new BadRequestException("You're already verified");
     }
-    const missing = this.missingRequirements(profile);
+    const missing = missingProfileFields(profile);
     // Both pairs are checked against the merged profile rather than per-write,
     // because a partial PATCH can legitimately carry only one half. Reaching
     // here means the file is complete, so a pair that doesn't hold together is
@@ -225,7 +205,7 @@ export class KycService {
     }
     const docs = await this.db.select().from(kycDocuments).where(eq(kycDocuments.userId, userId));
     const hasId = docs.some((d) => (ID_DOC_KINDS as readonly string[]).includes(d.kind) && d.status !== "superseded");
-    if (!hasId) missing.push("a government photo ID (ID card, passport, or driver's licence)");
+    if (!hasId) missing.push(MISSING_ID_LABEL);
     if (missing.length > 0) {
       throw new BadRequestException(`Still needed before we can verify you: ${missing.join("; ")}`);
     }
@@ -842,28 +822,6 @@ export class KycService {
     if (input.accountNumber !== undefined) w.accountLast4 = input.accountNumber.slice(-4);
     if (input.requestedLimitNaira !== undefined) w.requestedLimitKobo = nairaToKobo(input.requestedLimitNaira);
     return w;
-  }
-
-  private missingRequirements(p: typeof applicantProfiles.$inferSelect): string[] {
-    const labels: Record<string, string> = {
-      fullName: "your full name",
-      dateOfBirth: "your date of birth",
-      bvnHash: "your BVN",
-      nin: "your NIN",
-      residentialAddress: "your residential address",
-      stateOfOrigin: "your state of origin",
-      lgaOfOrigin: "your LGA of origin",
-      employmentType: "your employment status",
-      employer: "your employer",
-      jobTitle: "your job title",
-      netMonthlySalaryKobo: "your monthly income",
-    };
-    // An empty string is "not filled in" just as much as null — older rows
-    // predate the `.min(1)` on these fields, and `== null` would wave them
-    // through with a blank employer on the file.
-    const blank = (v: unknown) =>
-      v == null || (typeof v === "string" && v.trim() === "");
-    return REQUIRED_PROFILE_FIELDS.filter((f) => blank(p[f])).map((f) => labels[f] ?? f);
   }
 
   private publicProfile(p: typeof applicantProfiles.$inferSelect) {

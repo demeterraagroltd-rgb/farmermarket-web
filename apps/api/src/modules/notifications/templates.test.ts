@@ -11,6 +11,8 @@ function hrefs(html: string): string[] {
 
 const SAMPLES: Array<{ name: string; email: { subject: string; html: string } }> = [
   { name: "welcome", email: emails.welcome("Ada") },
+  { name: "applicationUnfinished", email: emails.applicationUnfinished("Ada", { hasId: false }) },
+  { name: "applicationUnfinished with ID", email: emails.applicationUnfinished("Ada", { hasId: true }) },
   {
     name: "applicationReceived",
     email: emails.applicationReceived("Ada", { reference: "APP-1", requestedLimit: "₦150,000" }),

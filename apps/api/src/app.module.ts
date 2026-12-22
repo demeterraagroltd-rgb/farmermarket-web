@@ -14,6 +14,7 @@ import { PickupCentersModule } from "./modules/pickup-centers/pickup-centers.mod
 import { WalletModule } from "./modules/wallet/wallet.module";
 import { KycModule } from "./modules/kyc/kyc.module";
 import { CollectionsModule } from "./modules/collections/collections.module";
+import { UnfinishedApplicationsModule } from "./modules/unfinished-applications/unfinished-applications.module";
 import { ReportsModule } from "./modules/reports/reports.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { InboxModule } from "./modules/inbox/inbox.module";
@@ -38,6 +39,7 @@ import { MonoPaymentsModule } from "./modules/integrations/mono-payments/mono-pa
     WalletModule,
     KycModule,
     CollectionsModule,
+    UnfinishedApplicationsModule,
     ReportsModule,
     InboxModule,
     LocationsModule,
