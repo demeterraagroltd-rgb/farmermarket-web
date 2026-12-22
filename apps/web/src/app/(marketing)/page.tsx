@@ -1,3 +1,4 @@
+import { CreditPortrait } from "../../components/site/Christmas";
 import Image from "next/image";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -131,12 +132,7 @@ export default async function MarketingHome() {
           </div>
           <div className="mx-auto w-full max-w-sm overflow-hidden rounded-xl bg-primary-surface">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="https://res.cloudinary.com/hr9pb13k/image/upload/v1787880745/Promo_image1.png"
-              alt="Two smiling professionals representing public and private sector applicants"
-              loading="lazy"
-              className="aspect-square w-full object-contain"
-            />
+            <CreditPortrait />
           </div>
         </div>
       </section>
@@ -238,3 +234,4 @@ export default async function MarketingHome() {
     </main>
   );
 }
+

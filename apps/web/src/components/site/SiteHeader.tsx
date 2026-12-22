@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useChristmas, SantaHat, ChristmasRibbon } from "./Christmas";
 import Image from "next/image";
 import Link from "next/link";
 import { getCustomerSession } from "../../lib/customer";
@@ -15,6 +16,7 @@ import { CartLink } from "./CartLink";
 // a returning customer lands back on the public marketing nav with no way
 // to reach the account they already have.
 export function SiteHeader() {
+  const festive = useChristmas();
   const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
@@ -31,10 +33,10 @@ export function SiteHeader() {
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-dark-border/10 bg-white/85 backdrop-blur">
+    <>{festive && <ChristmasRibbon />}<header className="sticky top-0 z-30 w-full border-b border-dark-border/10 bg-white/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
         <Link href="/" className="flex items-center gap-2">
-          <Image src="/icon.png" alt="" width={30} height={30} className="rounded-[var(--radius-sm)]" />
+          <span className="relative shrink-0"><Image src="/icon.png" alt="" width={30} height={30} className="rounded-[var(--radius-sm)]" />{festive && <SantaHat />}</span>
           <span className="font-bold text-text-dark">Farmer Market</span>
         </Link>
         <nav className="hidden items-center gap-7 text-sm font-medium text-text-medium md:flex">
@@ -80,6 +82,7 @@ export function SiteHeader() {
           )}
         </div>
       </div>
-    </header>
+    </header></>
   );
 }
+

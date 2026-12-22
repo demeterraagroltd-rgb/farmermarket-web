@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useChristmas, SantaHat, ChristmasRibbon, Ornaments } from "./Christmas";
 import Image from "next/image";
 import Link from "next/link";
 import { ChatLink } from "./ChatLink";
@@ -15,6 +16,7 @@ const actionClass = "inline-flex min-h-11 items-center justify-center rounded-md
 const categoryHref = (name: string) => `/marketplace?category=${encodeURIComponent(name)}`;
 
 export function HomeStorefront() {
+  const festive = useChristmas();
   const [products, setProducts] = useState<Product[] | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [bundles, setBundles] = useState<Bundle[] | null>(null);
@@ -62,11 +64,11 @@ export function HomeStorefront() {
   const featuredBundles = bundles ? [...bundles].sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, 3) : [];
 
   return <>
-    <div className="bg-[#005b39] px-4 py-2 text-center text-xs font-medium text-white">Everyday groceries. Flexible ways to pay.</div>
+    {festive ? <ChristmasRibbon /> : <div className="bg-[#005b39] px-4 py-2 text-center text-xs font-medium text-white">Everyday groceries. Flexible ways to pay.</div>}
     <header className="sticky top-0 z-30 border-b border-gray-200 bg-white shadow-sm">
       <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-4 px-4 py-4 sm:px-6">
         <Link href="/" className="flex shrink-0 items-center gap-2 text-xl font-bold text-[#005b39]">
-          <Image src="/icon.png" width={32} height={32} alt="" />Farmer Market
+          <span className="relative shrink-0"><Image src="/icon.png" width={32} height={32} alt="" />{festive && <SantaHat />}</span>Farmer Market
         </Link>
         <form action="/marketplace" className="order-last flex w-full min-w-0 rounded-md border border-gray-300 focus-within:ring-2 focus-within:ring-primary md:order-none md:ml-5 md:w-auto md:flex-1" role="search">
           <label htmlFor="home-search" className="sr-only">Search groceries</label>
@@ -98,10 +100,11 @@ export function HomeStorefront() {
         <section className="relative isolate min-h-64 overflow-hidden rounded-lg bg-[#005b39] sm:min-h-80" aria-labelledby="home-hero-title">
           <Image src="/homepage-groceries.png" alt="" fill priority sizes="(min-width: 1024px) 760px, 100vw" className="-z-20 object-cover object-right" />
           <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#005b39]/95 via-[#005b39]/70 to-transparent" />
+          {festive && <Ornaments />}
           <div className="max-w-md px-6 py-9 text-white sm:px-8 sm:py-12">
-            <h1 id="home-hero-title" className="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">Stock up<br /><span className="text-gold-light">for the month.</span></h1>
-            <p className="mt-4 max-w-64 text-sm sm:text-base">Everyday essentials, all in one place.</p>
-            <Link href="/marketplace" className={actionClass + " mt-6"}>Shop groceries</Link>
+            <h1 id="home-hero-title" className={festive ? "text-[clamp(1.5rem,7vw,3rem)] font-extrabold leading-tight tracking-tight lg:text-4xl xl:text-5xl" : "text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl"}>{festive ? "A Christmas" : "Stock up"}<br /><span className="text-gold-light">{festive ? "feast to share" : "for the month."}</span></h1>
+            <p className="mt-4 max-w-64 text-sm sm:text-base">{festive ? "From jollof rice to festive stews, find the ingredients for your family favourites." : "Everyday essentials, all in one place."}</p>
+            <Link href="/marketplace" className={festive ? "mt-6 inline-flex min-h-11 items-center rounded-md bg-[#ab1837] px-5 text-sm font-semibold text-white ring-1 ring-[#ffdd99] hover:bg-[#88132c]" : actionClass + " mt-6"}>Shop groceries</Link>
           </div>
         </section>
         <aside className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
@@ -169,3 +172,4 @@ export function HomeStorefront() {
     </div>
   </>;
 }
+
