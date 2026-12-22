@@ -58,10 +58,14 @@ export function HomeStorefront() {
   const featured = products ? [...products].sort((a, b) =>
     Number(!!b.tags?.includes("homepage-featured")) - Number(!!a.tags?.includes("homepage-featured"))
   ).slice(0, 6) : [];
-  const shoppingCategories = categories.filter((c) => c.name !== "Bundles").slice(0, 5);
+  // Only categories with something on the shelf, so hiding products in the
+  // dashboard (e.g. a rice-only launch) also hides their empty categories.
+  const stockedCategories = new Set(products?.map((p) => p.category));
+  const shoppingCategories = categories.filter((c) => c.name !== "Bundles" && stockedCategories.has(c.name)).slice(0, 5);
   const creditHref = session ? session.verificationStatus === "unverified" || session.verificationStatus === "needs_more_info" ? "/apply" : "/account" : "/apply";
   const creditLabel = !session ? "Apply for credit" : session.verificationStatus === "unverified" ? "Continue application" : session.verificationStatus === "needs_more_info" ? "Update application" : session.verificationStatus === "verified" ? "View your credit" : "View application status";
   const featuredBundles = bundles ? [...bundles].sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, 3) : [];
+  const hasBundles = featuredBundles.length > 0;
 
   return <>
     {festive ? <ChristmasRibbon /> : <div className="bg-[#005b39] px-4 py-2 text-center text-xs font-medium text-white">Everyday groceries. Flexible ways to pay.</div>}
@@ -72,7 +76,7 @@ export function HomeStorefront() {
         </Link>
         <form action="/marketplace" className="order-last flex w-full min-w-0 rounded-md border border-gray-300 focus-within:ring-2 focus-within:ring-primary md:order-none md:ml-5 md:w-auto md:flex-1" role="search">
           <label htmlFor="home-search" className="sr-only">Search groceries</label>
-          <input id="home-search" name="q" type="search" placeholder="Search rice, cooking oil, beans and more" className="min-w-0 flex-1 rounded-l-md px-4 py-3 text-sm outline-none" />
+          <input id="home-search" name="q" type="search" placeholder="Search groceries, e.g. rice"className="min-w-0 flex-1 rounded-l-md px-4 py-3 text-sm outline-none" />
           <button className={actionClass + " rounded-l-none"} type="submit">Search</button>
         </form>
         <div className="ml-auto flex items-center gap-4 text-sm font-medium">
@@ -84,7 +88,7 @@ export function HomeStorefront() {
       <nav className="flex justify-start gap-6 overflow-x-auto border-t border-gray-100 px-4 py-3 text-xs font-medium sm:justify-center sm:text-sm" aria-label="Main navigation">
         <ChatLink />
         <Link href="/marketplace" className="shrink-0 hover:text-primary">Shop groceries</Link>
-        <Link href={categoryHref("Bundles")} className="shrink-0 hover:text-primary">Bundles</Link>
+        {hasBundles && <Link href={categoryHref("Bundles")} className="shrink-0 hover:text-primary">Bundles</Link>}
         <a href="#how-it-works" className="shrink-0 hover:text-primary">How credit works</a>
         <a href="#plans" className="shrink-0 hover:text-primary">Payment plans</a>
       </nav>
@@ -95,7 +99,7 @@ export function HomeStorefront() {
         <nav className="hidden rounded-lg border border-gray-200 bg-white p-2 lg:block" aria-label="Grocery categories">
           <Link href="/marketplace" className="flex items-center gap-3 rounded-md px-3 py-3 text-sm font-semibold hover:bg-green-50"><CartIcon className="h-5 w-5" />All groceries</Link>
           {shoppingCategories.map((c) => <Link key={c.id} href={categoryHref(c.name)} className="flex items-center gap-3 rounded-md px-3 py-3 text-sm hover:bg-green-50"><LeafIcon className="h-5 w-5 shrink-0 text-primary" />{c.name}</Link>)}
-          <Link href={categoryHref("Bundles")} className="flex items-center gap-3 rounded-md px-3 py-3 text-sm hover:bg-green-50"><CartIcon className="h-5 w-5" />Family bundles</Link>
+          {hasBundles && <Link href={categoryHref("Bundles")} className="flex items-center gap-3 rounded-md px-3 py-3 text-sm hover:bg-green-50"><CartIcon className="h-5 w-5" />Family bundles</Link>}
         </nav>
         <section className="relative isolate min-h-64 overflow-hidden rounded-lg bg-[#005b39] sm:min-h-80" aria-labelledby="home-hero-title">
           <Image src="/homepage-groceries.png" alt="" fill priority sizes="(min-width: 1024px) 760px, 100vw" className="-z-20 object-cover object-right" />
@@ -124,7 +128,7 @@ export function HomeStorefront() {
       </div>
 
       {shoppingCategories.length > 0 && <nav className="grid grid-cols-3 gap-2 sm:grid-cols-6 sm:gap-3" aria-label="Shop by category">
-        {[...shoppingCategories, { id: "bundles", name: "Bundles" }].map((c) => {
+        {[...shoppingCategories, ...(hasBundles ? [{ id: "bundles", name: "Bundles" }] : [])].map((c) => {
           const photo = c.name === "Bundles" ? featuredBundles[0]?.imageUrl : products?.find((p) => p.category === c.name)?.imageUrl;
           return <Link key={c.id} href={categoryHref(c.name)} className="flex flex-col items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white p-3 text-center text-sm font-semibold transition-shadow hover:shadow-md">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -155,20 +159,18 @@ export function HomeStorefront() {
           </article>)}</div>}
       </section>
 
-      <section className="overflow-hidden rounded-lg border border-gray-200 bg-white" aria-labelledby="bundles-title">
+      {(bundleError || hasBundles) && <section className="overflow-hidden rounded-lg border border-gray-200 bg-white" aria-labelledby="bundles-title">
         <div className="flex items-center justify-between gap-4 bg-gold-light/40 px-4 py-3">
           <h2 id="bundles-title" className="text-lg font-bold">Bundles for your household</h2>
           <Link href={categoryHref("Bundles")} className="text-sm font-medium hover:underline">See all →</Link>
         </div>
         {bundleError ? <div role="alert" className="p-6 text-center">{bundleError} <button className="text-primary underline" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div> :
-          bundles === null ? <p role="status" className="p-6 text-text-muted">Loading household bundles…</p> :
-          featuredBundles.length === 0 ? <p className="p-6 text-text-muted">Our grocery bundles are being prepared. Check back soon.</p> :
           <div className="grid gap-3 p-3 md:grid-cols-3">{featuredBundles.map((b) => <Link key={b.id} href={`/marketplace/bundles/${b.slug}`} className="flex min-w-0 gap-3 rounded-md border border-gray-100 p-3 hover:shadow-md">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {b.imageUrl ? <img src={b.imageUrl} alt="" loading="lazy" className="h-32 w-28 shrink-0 object-contain" /> : <CartIcon className="m-6 h-12 w-12 shrink-0 text-primary" />}
             <div className="flex min-w-0 flex-col items-start"><h3 className="font-semibold">{b.name}</h3><p className="mt-2 line-clamp-2 text-xs text-text-medium">{b.description || b.items.map((i) => i.name).join(", ")}</p><p className="my-2 text-sm font-bold text-primary">{b.bundlePrice === null ? "Price coming soon" : formatNairaAmount(b.bundlePrice)}</p><span className="mt-auto rounded-md bg-gold px-3 py-2 text-xs font-semibold text-text-dark">Explore bundle</span></div>
           </Link>)}</div>}
-      </section>
+      </section>}
     </div>
   </>;
 }
