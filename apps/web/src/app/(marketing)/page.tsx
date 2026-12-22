@@ -67,7 +67,7 @@ const FAQS = [
   {
     question: "What can I buy with my credit limit?",
     answer:
-      "Everyday grocery staples — rice, cooking oil, and more being added regularly. Browse what's currently available on the marketplace, no application needed to look.",
+      "Everyday grocery staples, starting with rice, with more being added regularly. Browse what's currently available on the marketplace, no application needed to look.",
   },
   {
     question: "What if my application isn't approved?",
