@@ -562,7 +562,8 @@ export class DirectDebitService {
 
   /**
    * One collection pass: take what's due, for customers with a live mandate,
-   * once. Called by the scheduled job. Does nothing unless auto-debit is
+   * once. Run by a staff member (there is no scheduled job — every debit is a
+   * Mono call). Does nothing unless auto-debit is
    * switched on, and refuses to run a fake rail in production.
    */
   async collectDue(now: Date = new Date(), opts: { dryRun?: boolean } = {}): Promise<CollectSummary> {

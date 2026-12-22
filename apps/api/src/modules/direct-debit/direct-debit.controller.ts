@@ -23,7 +23,6 @@ import { DB } from "../../db/db.module";
 import { CustomerJwtAuthGuard } from "../../common/guards/customer-jwt-auth.guard";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
-import { CronSecretGuard } from "../../common/guards/cron-secret.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser, type AuthenticatedUser } from "../../common/decorators/current-user.decorator";
 import { CurrentStaff, type AuthenticatedStaff } from "../../common/decorators/current-staff.decorator";
@@ -141,19 +140,8 @@ export class AdminDirectDebitController {
   }
 }
 
-// ── Machine-triggered ───────────────────────────────────────────────────
-
-@ApiExcludeController()
-@Controller("direct-debit")
-export class DirectDebitCronController {
-  constructor(private readonly dd: DirectDebitService) {}
-
-  @Post("collect-cron")
-  @UseGuards(CronSecretGuard)
-  cron() {
-    return this.dd.collectDue();
-  }
-}
+// There is deliberately no scheduled collection: every debit is a Mono call,
+// so a staff member runs a pass from the admin endpoint above.
 
 // Mono posts direct-debit events here. Same header-secret scheme as the Connect
 // webhook; its own secret if you set one, otherwise the shared one.
