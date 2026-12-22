@@ -16,6 +16,7 @@ import {
   InboxIcon,
   LogOutIcon,
   MapPinIcon,
+  PercentIcon,
 } from "../../components/ui/icons";
 
 // Nav visibility mirrors each module's real @Roles() guard on the API —
@@ -37,6 +38,7 @@ const NAV: Array<{ href: string; label: string; icon: typeof GridIcon; roles: St
   { href: "/dashboard/inventory", label: "Inventory", icon: BoxIcon, roles: ["super_admin", "admin"] },
   { href: "/dashboard/purchasing", label: "Purchasing", icon: DocumentIcon, roles: ["super_admin", "admin"] },
   { href: "/dashboard/catalog", label: "Catalog", icon: BoxIcon, roles: ["super_admin", "admin"] },
+  { href: "/dashboard/price-suggestions", label: "Price suggestions", icon: PercentIcon, roles: ["super_admin", "admin"] },
   { href: "/dashboard/pickup-centers", label: "Pickup centres", icon: MapPinIcon, roles: ["super_admin", "admin"] },
   { href: "/dashboard/orders", label: "Orders", icon: DocumentIcon, roles: ["super_admin", "admin", "credit"] },
   { href: "/dashboard/repayments", label: "Repayments", icon: BankIcon, roles: ["super_admin", "admin", "credit"] },
