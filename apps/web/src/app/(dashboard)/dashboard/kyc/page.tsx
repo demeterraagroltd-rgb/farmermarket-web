@@ -7,6 +7,7 @@ import { apiFetch, getToken } from "../../../../lib/auth";
 import { formatDateTime } from "../../../../lib/format";
 import { PageHeader, Card, EmptyState } from "../../../../components/ui/Card";
 import { Badge } from "../../../../components/ui/Badge";
+import { UnfinishedApplications } from "../../../../components/admin/UnfinishedApplications";
 
 interface QueueRow {
   userId: string;
@@ -94,6 +95,7 @@ export default function KycQueuePage() {
           ))}
         </div>
       )}
+      <UnfinishedApplications />
     </div>
   );
 }

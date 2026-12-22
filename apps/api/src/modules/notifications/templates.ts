@@ -44,6 +44,24 @@ export const emails = {
     ),
   }),
 
+  // Someone who started /apply and never pressed Submit. Sent by a staff
+  // member, one person at a time. Wording approved 2026-12-22.
+  applicationUnfinished: (name: string, opts: { hasId: boolean }) => ({
+    subject: opts.hasId
+      ? "You're almost done: submit your Farmer Market application"
+      : "Your Farmer Market application is saved",
+    html: wrap(
+      `<p>Hi ${esc(name.trim().split(/\s+/)[0] || "there")},</p>` +
+        (opts.hasId
+          ? `<p>We have your ID, but your application hasn't been submitted yet, so our team can't review it. Sign in, check your details and press <strong>Submit</strong>.</p>`
+          : `<p>You started an application to buy food now and pay later with Farmer Market, but it isn't finished yet. Your details are saved, so you can carry on from where you stopped.</p>` +
+            `<p>Have these ready: your BVN, your NIN, and a photo of your ID card, passport or driver's licence.</p>`) +
+        cta(customerLinks.resumeApplication(), "Continue my application") +
+        `<p style="margin-top:24px">Sign in with your phone number and the password you chose. If you're stuck, reply to this email and we'll help. Please don't send your BVN, NIN or ID by email.</p>` +
+        `<p>Don't want these reminders? Reply and tell us, and we'll stop.</p>`,
+    ),
+  }),
+
   // ── Credit application ────────────────────────────────────────────────
   applicationReceived: (name: string, opts: { reference: string; requestedLimit: string }) => ({
     subject: `We've received your application (${opts.reference})`,
