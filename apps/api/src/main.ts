@@ -34,7 +34,7 @@ async function bootstrap() {
     }
   }
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.setGlobalPrefix("v1", { exclude: ["health"] });
 
   // The web app and API are different origins (Vercel vs Render), so the

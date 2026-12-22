@@ -23,3 +23,15 @@ Only source and campaign are stored. Use fb or ig for manual tests. No visitor i
 ## Google Tag Manager
 
 GTM-WNKSFCQC loads in the homepage head with consent mode denied by default and limited cookieless signals. Other shopping routes use a consent-gated frame. Configure GA4 through GTM. The direct GA ID fallback is inactive while GTM is selected. Use custom event triggers for page_view, view_item, add_to_cart, begin_checkout and order_placed. Turn off automatic page views to avoid double counting. The frame does not receive checkout form values, credit events, product details or order amounts. Avoid duplicating a direct Meta Pixel in GTM.
+
+## Marketing dashboard connections
+
+The authenticated /dashboard/marketing page is for admin and super_admin staff. Storefront metrics come from consenting browser events and the order database. Ad-attributed counts and analytics use different attribution windows. Never add these figures together.
+
+Set the following only on the API service in Render. Keep values out of source control, browser settings and chat.
+
+- META_ADS_READ_TOKEN needs ads_read access to account 228963031960349. The Ads Insights request reads account aggregates across Facebook and Instagram for last_30d.
+- META_CAPI_TOKEN is a Conversions API token for dataset 288152013049834. A consented order with a Meta browser cookie and user agent is eligible for server reporting. The API checks every minute while running, with up to 12 attempts at 15-minute intervals. Purchase value is the merchandise subtotal in NGN on delivery. The event excludes financing, customer identity and repayment details. No browser ID is retained after successful delivery to Meta. Without a token or usable browser ID, an eligible signed-in shopper must return to the storefront on the same browser within 48 hours of delivery and seven days of the order. Browser dispatch does not prove provider receipt. Use Test Events to verify a real fulfilled test order.
+- GA4_SERVICE_ACCOUNT_JSON is the service account JSON for the Analytics Data API. Enable that API and grant Viewer access to property 551206665. The dashboard shows web totals for both Farmer Market host names and property-level realtime users.
+- TAWK_WEBHOOK_SECRET must match the signing secret for a Tawk.to webhook pointing to https://farmermarket-api-nsjd.onrender.com/v1/campaigns/support. Enable chat start, chat end and new ticket only. Support figures start at connection time. The database stores the signature, event type and time only.
+- Internal application tracking is restricted to verified submission counts by source and campaign. Do not send an applicant identifier or credit application outcome to advertising platforms.

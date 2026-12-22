@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Channels } from "./Channels";
 import { apiFetch } from "../../../../lib/auth";
 
-type Row = { source:string; campaign:string; visitors:number; products:number; carts:number; checkouts:number; starts:number; submissions:number; orders:number; buyers:number; delivered:number; acquired:number; revenue:string };
+type Row = { source:string; campaign:string; visitors:number; products:number; carts:number; chats:number; checkouts:number; starts:number; submissions:number; orders:number; buyers:number; delivered:number; acquired:number; revenue:string };
 const money = (value:number) => value.toLocaleString("en-NG",{style:"currency",currency:"NGN"});
 const percent = (a:number,b:number) => b ? (100*a/b).toFixed(1)+"%" : "—";
 
@@ -11,7 +12,7 @@ function Campaign({row:r}:{row:Row}) {
   const [spend,setSpend] = useState("");
   const revenue = Number(r.revenue);
   const metrics = {
-    Visitors:r.visitors,"Product viewers":r.products,"Added to cart":r.carts,
+    Visitors:r.visitors,"Chat opened":r.chats ?? 0,"Product viewers":r.products,"Added to cart":r.carts,
     "Cart rate":percent(r.carts,r.visitors),"Reached checkout":r.checkouts,
     "Placed orders":r.orders,"Visitor to order":percent(r.buyers,r.visitors),
     "Applications started":r.starts,Submitted:r.submissions,
@@ -40,6 +41,8 @@ export default function Marketing() {
   },[]);
   return <main className="p-5 text-slate-900">
     <h1 className="text-2xl font-bold">Marketing · Last 30 days</h1>
+    <button className="my-3 rounded-lg border bg-white px-4 py-2 text-sm font-semibold" onClick={()=>location.reload()}>Refresh reports</button>
+    <Channels />
     <p className="mt-2 max-w-3xl text-sm">Consenting browsers only. Each tagged visit gets seven days of credit until another tagged visit. Delivered value includes order fees. Spend stays on this screen and clears on refresh.</p>
     {error ? <p role="alert">Campaign data unavailable. Check access and API deployment.</p> :
       !rows ? <p>Loading…</p> : !rows.length ? <p className="py-6">No campaign events yet.</p> :

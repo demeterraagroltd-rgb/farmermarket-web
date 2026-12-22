@@ -253,6 +253,13 @@
       "when": 1797800000000,
       "tag": "0035_campaign_events",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0036_channel_reports",
+      "breakpoints": true
     }
   ]
 }

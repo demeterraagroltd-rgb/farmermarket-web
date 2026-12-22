@@ -52,7 +52,14 @@ export function Campaigns() {
   function choose(value:string) {
     try {
       localStorage.setItem(choiceKey,value);
-      if (value !== "yes") localStorage.removeItem(visitKey);
+      if (value !== "yes") {
+        const previous = localStorage.getItem(visitKey);
+        localStorage.removeItem(visitKey);
+        if (previous) void fetch(process.env.NEXT_PUBLIC_API_URL+"/v1/campaigns/withdraw",{
+          method:"POST", headers:{"Content-Type":"application/json"},keepalive:true,
+          body:JSON.stringify({visitor:JSON.parse(previous).visitor})
+        }).catch(()=>{});
+      }
     } catch { value = "no"; }
     if (path === "/") {
       const mode = value === "yes" ? "granted" : "denied";

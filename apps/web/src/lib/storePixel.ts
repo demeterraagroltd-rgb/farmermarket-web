@@ -1,3 +1,6 @@
+import { customerFetch, getCustomerSession } from "./customer";
+import { choiceKey, visitKey } from "./measure";
+
 export const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID || "288152013049834";
 
 type Pixel = {
@@ -34,8 +37,29 @@ export function connectStorePixel() {
     const name = events.get((event as CustomEvent<string>).detail);
     if (name) browser.fbq?.("trackSingle", pixelId, name);
   };
+  let active = true;
+  const checkSales = async () => {
+    const visitor = JSON.parse(localStorage.getItem(visitKey) || "null");
+    const session = getCustomerSession();
+    if (!session || !visitor || visitor.expires <= Date.now() || !browser.fbq?.callMethod) return;
+    const res = await customerFetch("/v1/campaigns/purchases",session.token,{
+      method:"POST",body:JSON.stringify({visitor:visitor.visitor}),referrerPolicy:"no-referrer"
+    });
+    if (!res.ok) return;
+    const sales: {eventId:string; value:number}[] = await res.json();
+    for (const sale of sales) {
+      if (!active || localStorage.getItem(choiceKey)!=="yes" || getCustomerSession()?.token!==session.token) return;
+      const key = "fm.purchase."+sale.eventId;
+      if (localStorage.getItem(key)) continue;
+      browser.fbq?.("trackSingle", pixelId, "Purchase", {currency:"NGN",value:sale.value}, {eventID:sale.eventId});
+      localStorage.setItem(key,"sent");
+    }
+  };
+  const timer = window.setTimeout(()=>void checkSales().catch(()=>{}),3000);
   window.addEventListener("fm:shop", track);
   return () => {
+    active = false;
+    window.clearTimeout(timer);
     window.removeEventListener("fm:shop", track);
     browser.fbq?.("consent", "revoke");
   };

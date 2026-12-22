@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { measure } from "../../lib/measure";
 import { chatUrl } from "../../lib/chat";
 
 export function StoreChat() {
@@ -25,7 +26,7 @@ function ChatPanel() {
             className="block h-[min(540px,calc(100dvh-6rem))] w-full border-0" />
         </section>
       )}
-      {!open && <button type="button" onClick={() => setState("open")}
+      {!open && <button type="button" onClick={() => { measure("chat"); setState("open"); }}
         className="rounded-full bg-emerald-900 px-5 py-3 text-sm font-bold text-white shadow-lg hover:bg-emerald-800">
         Live chat
       </button>}
