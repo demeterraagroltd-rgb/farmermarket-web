@@ -37,6 +37,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      # @farmermarket/core and @farmermarket/db resolve to their compiled
+      # dist/ output, which a fresh checkout doesn't have. Build them before
+      # anything typechecks, lints or tests against them.
+      - run: pnpm --filter "./packages/**" build
       - run: pnpm -r typecheck
       - run: pnpm -r lint
       - run: pnpm -r test

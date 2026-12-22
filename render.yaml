@@ -69,10 +69,11 @@ services:
       - key: TERMII_CHANNEL
         value: dnd
       # Shared secret for every machine-triggered endpoint (CronSecretGuard) —
-      # the daily collections run, auto-debit collection and the inbox sync
-      # (POST /v1/collections/cron, /v1/direct-debit/collect-cron,
+      # the daily collections run and the inbox sync (POST /v1/collections/cron,
       # /v1/inbox/cron), each triggered by its own GitHub Actions workflow.
-      # (There is deliberately no scheduled Mono sync — it cost Mono credits.) Must match the repo secret COLLECTIONS_CRON_SECRET. Set it
+      # (There is deliberately nothing scheduled that calls Mono — no bank-data
+      # sync, no auto-debit run — because every call costs Mono credits; staff
+      # trigger them by hand.) Must match the repo secret COLLECTIONS_CRON_SECRET. Set it
       # in the Render dashboard.
       - key: COLLECTIONS_CRON_SECRET
         sync: false
@@ -88,7 +89,7 @@ services:
       # unset (the default) means OFF. Set it to "true" in the dashboard only once
       # MONO_PAYMENTS_SECRET_KEY is a live key and the Mono dashboard webhook
       # points at <api>/v1/webhooks/mono-payments. With it "true" and no live key
-      # the collection job refuses to run. (sync: false so a blueprint sync never
+      # a collection pass refuses to run. Passes are started by staff only. (sync: false so a blueprint sync never
       # flips it either way.)
       - key: AUTO_DEBIT_ENABLED
         sync: false

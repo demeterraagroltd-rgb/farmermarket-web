@@ -241,11 +241,8 @@ export class KycService {
       });
     });
     void this.email.send({ to: profile.email, ...emails.verificationSubmitted(profile.fullName) });
-    // Fire-and-forget: BVN + NIN + DOB are all freshly on file the moment
-    // submission succeeds, so this is the best chance to check them without
-    // making the applicant wait on it. Never awaited into the response —
-    // see autoVerifyIdentityOnSubmit for why it can't fail this call.
-    void this.autoVerifyIdentityOnSubmit(userId);
+    // No identity check here: every Mono call costs money, so a reviewer
+    // runs it by hand from the workspace (verifyBvnNinMashup / lookupNin).
     return this.getMyKyc(userId);
   }
 
@@ -645,26 +642,6 @@ export class KycService {
       targetId: userId,
     });
     return this.getForStaff(staffId, userId);
-  }
-
-  /**
-   * Same check, run automatically the moment a profile is submitted — while
-   * BVN, NIN and DOB are all freshly on file, before anyone waits on a
-   * reviewer. Never blocks the submission: a down NIBSS, an unconfigured
-   * key, or a genuine mismatch all just leave `identityLookup` unset, same
-   * as if nobody had run a check yet, and a reviewer can retry by hand.
-   */
-  private async autoVerifyIdentityOnSubmit(userId: string): Promise<void> {
-    const profile = await this.getProfileRow(userId);
-    const bvn = decryptSecretOrNull(profile.bvnEncrypted);
-    if (!bvn || !profile.nin || !profile.dateOfBirth) return;
-    try {
-      const record = await this.lookup.mashup(bvn, profile.nin, profile.dateOfBirth);
-      await this.storeIdentityCheck(userId, record);
-    } catch {
-      // Swallow — a reviewer sees "not checked yet" and can retry from the
-      // workspace; the applicant's submission must not fail because of this.
-    }
   }
 
   /**

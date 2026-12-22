@@ -5,7 +5,6 @@ import { DirectDebitService } from "./direct-debit.service";
 import {
   AdminDirectDebitController,
   CustomerDirectDebitController,
-  DirectDebitCronController,
   DirectDebitWebhookController,
 } from "./direct-debit.controller";
 
@@ -17,7 +16,6 @@ import {
   controllers: [
     CustomerDirectDebitController,
     AdminDirectDebitController,
-    DirectDebitCronController,
     DirectDebitWebhookController,
   ],
   providers: [DirectDebitService],
