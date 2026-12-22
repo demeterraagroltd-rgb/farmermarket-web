@@ -3,12 +3,16 @@
 
 import { customerLinks } from "./links";
 
-function wrap(body: string): string {
+function wrap(body: string, replyTo = "admin@farmermarket.ng"): string {
   return `<div style="font-family:system-ui,Segoe UI,Roboto,sans-serif;font-size:15px;color:#0D2119;line-height:1.6">
 ${body}
-<p style="margin-top:24px;color:#7A9D8C;font-size:13px">— Farmer Market · reply to this email and it reaches us at admin@farmermarket.ng</p>
+<p style="margin-top:24px;color:#7A9D8C;font-size:13px">— Farmer Market · reply to this email and it reaches us at ${replyTo}</p>
 </div>`;
 }
+
+// Where the team answers people who haven't finished applying. Not the default
+// reply address, and not the mailbox the dashboard's Inbox page shows.
+const APPLICANT_REPLY_TO = "admin@demeterra.ng";
 
 // Several of the values below are free text someone typed into a form — a
 // reviewer's note, a rejection reason, a delivery address, a person's name.
@@ -47,6 +51,7 @@ export const emails = {
   // Someone who started /apply and never pressed Submit. Sent by a staff
   // member, one person at a time. Wording approved 2026-12-22.
   applicationUnfinished: (name: string, opts: { hasId: boolean }) => ({
+    replyTo: APPLICANT_REPLY_TO,
     subject: opts.hasId
       ? "You're almost done: submit your Farmer Market application"
       : "Your Farmer Market application is saved",
@@ -59,6 +64,7 @@ export const emails = {
         cta(customerLinks.resumeApplication(), "Continue my application") +
         `<p style="margin-top:24px">Sign in with your phone number and the password you chose. If you're stuck, reply to this email and we'll help. Please don't send your BVN, NIN or ID by email.</p>` +
         `<p>Don't want these reminders? Reply and tell us, and we'll stop.</p>`,
+      APPLICANT_REPLY_TO,
     ),
   }),
 

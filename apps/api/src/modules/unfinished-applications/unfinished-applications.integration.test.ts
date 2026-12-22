@@ -67,7 +67,12 @@ describe("unfinished applications (real Postgres)", () => {
     await service.sendEmail(id, staffId);
     await expect(service.sendEmail(id, staffId)).rejects.toThrow("last 24 hours");
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0].subject).toBe("Your Farmer Market application is saved");
+    const email = send.mock.calls[0][0];
+    expect(email.subject).toBe("Your Farmer Market application is saved");
+    // The header and the footer must name the same inbox.
+    expect(email.replyTo).toBe("admin@demeterra.ng");
+    expect(email.html).toContain("admin@demeterra.ng");
+    expect(email.html).not.toContain("admin@farmermarket.ng");
     expect(await db.select().from(auditLogs)).toMatchObject([{ targetId: id, actorStaffId: staffId }]);
   });
 
