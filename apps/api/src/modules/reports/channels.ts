@@ -1,10 +1,11 @@
 import { createSign } from "node:crypto";
 
 type Metrics = Record<string,string | number>;
-export type Feed = {state:string; metrics:Metrics};
+export type Breakdown = Array<{name:string; users:number; sessions:number}>;
+export type Feed = {state:string; metrics:Metrics; breakdowns?:Record<string,Breakdown>};
 const missing:Feed = {state:"Not connected",metrics:{}};
 
-type GoogleReport = {rows?:Array<{metricValues:Array<{value:string}>}>};
+type GoogleReport = {rows?:Array<{dimensionValues?:Array<{value:string}>;metricValues:Array<{value:string}>}>};
 type Action = {action_type:string;value:string};
 type AdsReport = {data:Array<{account_currency:string;spend:string;impressions:string;reach:string;clicks:string;actions?:Action[];action_values?:Action[]}>};
 async function request<T>(url:string, init: RequestInit) {
@@ -29,16 +30,23 @@ export async function google():Promise<Feed> {
     method:"POST",headers:{Authorization:"Bearer "+auth.access_token,"Content-Type":"application/json"},
     body:JSON.stringify(body)
   });
-  const [report,live]=await Promise.all([
-    run("runReport",{dateRanges:[{startDate:"29daysAgo",endDate:"today"}],
-      dimensionFilter:{filter:{fieldName:"hostName",inListFilter:{values:["farmermarket.ng","www.farmermarket.ng"]}}},
+  const scope={dateRanges:[{startDate:"29daysAgo",endDate:"today"}],
+    dimensionFilter:{filter:{fieldName:"hostName",inListFilter:{values:["farmermarket.ng","www.farmermarket.ng"]}}}};
+  // Top 10 by active users over the same 30 days and hosts as the totals.
+  const top=(dimension:string)=>run("runReport",{...scope,dimensions:[{name:dimension}],
+    metrics:[{name:"activeUsers"},{name:"sessions"}],orderBys:[{metric:{metricName:"activeUsers"},desc:true}],limit:10})
+    .then(r=>(r.rows||[]).map(row=>({name:row.dimensionValues?.[0]?.value || "(not set)",
+      users:Number(row.metricValues[0]?.value ?? 0),sessions:Number(row.metricValues[1]?.value ?? 0)})));
+  const [report,live,countries,cities,sources]=await Promise.all([
+    run("runReport",{...scope,
       metrics:["activeUsers","sessions","screenPageViews","eventCount","engagedSessions"].map(name=>({name}))}),
-    run("runRealtimeReport",{metrics:[{name:"activeUsers"}]})
+    run("runRealtimeReport",{metrics:[{name:"activeUsers"}]}),
+    top("country"),top("city"),top("sessionSourceMedium")
   ]);
   const values=report.rows?.[0]?.metricValues || [];
   const metrics:Metrics={"Active now · property, 30 min":live.rows?.[0]?.metricValues?.[0]?.value ?? 0};
   ["Active users","Sessions","Page views","Events","Engaged sessions"].forEach((key,i)=>metrics[key]=values[i]?.value ?? 0);
-  return {state:"Connected",metrics};
+  return {state:"Connected",metrics,breakdowns:{Countries:countries,Cities:cities,"Traffic sources":sources}};
 }
 
 export async function metaAds():Promise<Feed> {

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../../../lib/auth";
 
-type Feed = { state:string; metrics:Record<string,string | number> };
+type Breakdown = Array<{name:string; users:number; sessions:number}>;
+type Feed = { state:string; metrics:Record<string,string | number>; breakdowns?:Record<string,Breakdown> };
 type Report = {site:Feed; ga:Feed; ads:Feed; support:Feed; purchaseConfigured:boolean};
 
 function Panel({title,feed,href,detail}:{title:string;feed:Feed;href?:string;detail:string}) {
@@ -21,6 +22,36 @@ function Panel({title,feed,href,detail}:{title:string;feed:Feed;href?:string;det
       </div>)}
     </dl>
     {href && <a className="mt-4 inline-block text-sm font-semibold text-emerald-800 underline" href={href} target="_blank" rel="noopener noreferrer">Open {title} ↗</a>}
+  </section>;
+}
+
+function Top({title,rows}:{title:string;rows:Breakdown}) {
+  const total = rows.reduce((sum,r)=>sum+r.users,0);
+  return <div className="min-w-0">
+    <h3 className="mb-2 font-semibold">{title}</h3>
+    {!rows.length ? <p className="text-sm text-slate-600">No visits recorded yet.</p> :
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs text-slate-600"><th className="pb-1 font-medium">Name</th>
+          <th className="pb-1 text-right font-medium">Users</th><th className="pb-1 text-right font-medium">Sessions</th></tr></thead>
+        <tbody>{rows.map(r=><tr key={r.name} className="border-t border-slate-100">
+          <td className="py-1.5 pr-2">
+            <span className="block truncate" title={r.name}>{r.name}</span>
+            <span className="mt-1 block h-1 rounded bg-emerald-600" style={{width:(total?100*r.users/total:0)+"%"}} />
+          </td>
+          <td className="py-1.5 text-right tabular-nums">{r.users.toLocaleString("en-NG")}</td>
+          <td className="py-1.5 text-right tabular-nums">{r.sessions.toLocaleString("en-NG")}</td>
+        </tr>)}</tbody>
+      </table>}
+  </div>;
+}
+
+function Visitors({feed}:{feed:Feed}) {
+  return <section className="my-5 rounded-2xl border border-slate-200 bg-white p-5">
+    <h2 className="text-lg font-bold">Where visitors come from · Last 30 days</h2>
+    <p className="mt-2 text-sm leading-5 text-slate-600">Top 10 from Google Analytics for farmermarket.ng. Location is estimated from each visitor&apos;s IP address. Visitors who decline analytics are only partly counted.</p>
+    {feed.breakdowns ? <div className="mt-4 grid gap-6 lg:grid-cols-3">
+      {Object.entries(feed.breakdowns).map(([title,rows])=><Top key={title} title={title} rows={rows}/>)}
+    </div> : <p className="mt-4 text-sm">Google Analytics: {feed.state}. Location and traffic-source data appears here once it is connected.</p>}
   </section>;
 }
 
@@ -48,6 +79,7 @@ export function Channels(){
       <Panel title="Tawk.to" feed={report.support} href="https://dashboard.tawk.to/"
         detail="Conversations and tickets received since webhook activation. Chat messages and visitor identities stay in Tawk.to."/>
     </div>
+    <Visitors feed={report.ga}/>
     <h2 className="mb-2 text-xl font-bold">Campaigns and credit applications</h2>
   </>;
 }
