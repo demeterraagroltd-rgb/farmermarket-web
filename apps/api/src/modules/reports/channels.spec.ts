@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { describe,it,expect,vi,afterEach } from "vitest";
-import { createHmac } from "node:crypto";
+import { createHmac, generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -8,6 +8,7 @@ import type { Db } from "@farmermarket/db";
 import { PurchaseReporter } from "./purchase-reporter";
 import { ChannelsController } from "./channels.controller";
 import { CampaignController } from "./campaign.controller";
+import { google } from "./channels";
 
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs()});
 describe("channel reporting",()=>{
@@ -58,4 +59,19 @@ describe("channel reporting",()=>{
       await expect(campaign.purchases(who,input)).resolves.toEqual([]);
     } finally {await pg.close()}
   },30000);
+
+  it("says why Google Analytics failed, without ever quoting the key",async()=>{
+    const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+    const key=privateKey.export({type:"pkcs8",format:"pem"}).toString();
+    vi.stubEnv("GA4_SERVICE_ACCOUNT_JSON",JSON.stringify({client_email:"sa@x.iam.gserviceaccount.com",private_key:key}));
+    vi.stubGlobal("fetch",vi.fn(async (url:string)=>url.includes("oauth2")
+      ? new Response(JSON.stringify({access_token:"t"}))
+      : new Response(JSON.stringify({error:{message:"Google Analytics Data API has not been used in project 1 before or it is disabled."}}),{status:403})));
+    await expect(google()).rejects.toThrow(/analyticsdata\.googleapis\.com 403: Google Analytics Data API has not been used/);
+
+    vi.stubEnv("GA4_SERVICE_ACCOUNT_JSON",'{"private_key":"-----BEGIN SECRET-----abc');
+    const err=await google().catch((e:Error)=>e);
+    expect(String(err)).toMatch(/not valid JSON/);
+    expect(String(err)).not.toContain("SECRET");
+  });
 });

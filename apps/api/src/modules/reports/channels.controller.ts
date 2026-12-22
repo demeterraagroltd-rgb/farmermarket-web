@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Headers, Inject, Post, Req, UnauthorizedException, UseGuards } from "@nestjs/common";
+import { Controller, Get, Header, Headers, Inject, Logger, Post, Req, UnauthorizedException, UseGuards } from "@nestjs/common";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Db } from "@farmermarket/db";
@@ -10,6 +10,7 @@ import { google, metaAds, type Feed } from "./channels";
 
 @Controller("campaigns")
 export class ChannelsController {
+  private readonly log=new Logger("Channels");
   constructor(@Inject(DB) private readonly db:Db) {}
 
   @Post("support")
@@ -28,9 +29,13 @@ export class ChannelsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("admin","super_admin")
   async channels() {
-    const failed:Feed={state:"Connection error",metrics:{}};
+    const failed=(feed:string)=>(e:unknown):Feed=>{
+      const reason=(e instanceof Error ? e.message : String(e)).slice(0,200);
+      this.log.warn(feed+" report failed: "+reason);
+      return {state:"Connection error — "+reason,metrics:{}};
+    };
     const [ga,ads,[site],[support]]=await Promise.all([
-      google().catch(()=>failed),metaAds().catch(()=>failed),
+      google().catch(failed("Google Analytics")),metaAds().catch(failed("Meta Ads")),
       this.db.execute(sql`select count(distinct visitor)::int as "Browsers",
         count(distinct visitor) filter(where source in ('facebook','instagram'))::int as "Meta referrals",
         count(distinct visitor) filter(where source='google')::int as "Google referrals",

@@ -10,19 +10,35 @@ type Action = {action_type:string;value:string};
 type AdsReport = {data:Array<{account_currency:string;spend:string;impressions:string;reach:string;clicks:string;actions?:Action[];action_values?:Action[]}>};
 async function request<T>(url:string, init: RequestInit) {
   const res=await fetch(url,{...init,signal:AbortSignal.timeout(6000)});
-  if(!res.ok) throw new Error("Provider unavailable");
+  if(!res.ok) {
+    // Keep the provider's own reason ("API not enabled", "permission denied"…)
+    // so staff can see why. Provider error bodies carry no credentials.
+    const body=await res.json().catch(()=>null) as {error?:string | {message?:string};error_description?:string} | null;
+    const reason=typeof body?.error==="object" ? body.error.message : body?.error_description ?? body?.error;
+    throw new Error(new URL(url).hostname+" "+res.status+(reason ? ": "+reason : ""));
+  }
   return res.json() as Promise<T>;
+}
+
+/** Credentials never reach an error message: JSON.parse would quote the key. */
+function serviceAccount(credentials:string):{client_email:string;private_key:string} {
+  let parsed:{client_email?:string;private_key?:string};
+  try { parsed=JSON.parse(credentials); } catch { throw new Error("GA4_SERVICE_ACCOUNT_JSON is not valid JSON"); }
+  if(!parsed.client_email || !parsed.private_key) throw new Error("GA4_SERVICE_ACCOUNT_JSON has no client_email or private_key");
+  return {client_email:parsed.client_email,private_key:parsed.private_key};
 }
 
 export async function google():Promise<Feed> {
   const credentials=process.env.GA4_SERVICE_ACCOUNT_JSON;
   if(!credentials) return missing;
-  const {client_email,private_key}=JSON.parse(credentials);
+  const {client_email,private_key}=serviceAccount(credentials);
   const encode=(value:object)=>Buffer.from(JSON.stringify(value)).toString("base64url");
   const iat=Math.floor(Date.now()/1000);
   const aud="https://oauth2.googleapis.com/token";
   const jwt=encode({alg:"RS256",typ:"JWT"})+"."+encode({iss:client_email,scope:"https://www.googleapis.com/auth/analytics.readonly",aud,iat,exp:iat+3600});
-  const signature=createSign("RSA-SHA256").update(jwt).sign(private_key,"base64url");
+  let signature:string;
+  try { signature=createSign("RSA-SHA256").update(jwt).sign(private_key,"base64url"); }
+  catch { throw new Error("private_key in GA4_SERVICE_ACCOUNT_JSON could not be read"); }
   const auth=await request<{access_token:string}>(aud,{method:"POST",body:new URLSearchParams({
     grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:jwt+"."+signature
   })});
