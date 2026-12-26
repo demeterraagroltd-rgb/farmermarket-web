@@ -125,6 +125,11 @@ describe("customer emails", () => {
     ).toBe(customerLinks.repayments());
   });
 
+  it("defaults order links to the public domain", () => {
+    delete process.env.WEB_BASE_URL;
+    expect(customerLinks.order("o-1")).toBe("https://farmermarket.ng/account/orders/o-1");
+  });
+
   it("honours WEB_BASE_URL, so a staging deploy doesn't email production links", () => {
     process.env.WEB_BASE_URL = "https://staging.example.test/";
     expect(customerLinks.account()).toBe("https://staging.example.test/account");
