@@ -63,3 +63,14 @@ describe("BulkSMSNigeria delivery", () => {
     expect(createSmsSender()).toBeInstanceOf(BulkSmsNigeriaSender);
   });
 });
+
+it("keeps actual NGN cost separate from the final delivery status", async () => {
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ ...success, data: { ...success.data, cost: "6.49", currency: "NGN" } }))
+    .mockResolvedValueOnce(Response.json({ status: "success", data: { message_id: "fixture-id", summary: { total: 1, delivered: 1 } } }))
+    .mockResolvedValueOnce(Response.json({ status: "success", data: { message_id: "other", summary: { total: 1, delivered: 1 } } }));
+  vi.stubGlobal("fetch", request);
+  const sender = new BulkSmsNigeriaSender(config);
+  expect(await sender.sendTracked("2348000000001", "test")).toEqual({ messageId: "fixture-id", costKobo: 649 });
+  expect(await sender.delivery("fixture-id")).toBe("delivered");
+  await expect(sender.delivery("fixture-id")).rejects.toThrow();
+});

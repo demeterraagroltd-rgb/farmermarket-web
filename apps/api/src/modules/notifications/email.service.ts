@@ -22,13 +22,14 @@ export class EmailService {
   private readonly from = process.env.EMAIL_FROM ?? "Farmer Market <noreply@farmermarket.ng>";
   private readonly replyTo = process.env.EMAIL_REPLY_TO ?? "admin@farmermarket.ng";
 
-  async send({ to, subject, html, replyTo }: EmailInput): Promise<void> {
-    if (!to) return;
+  /** Never throws. True only when Resend accepted the message. */
+  async send({ to, subject, html, replyTo }: EmailInput): Promise<boolean> {
+    if (!to) return false;
     const replyAddress = replyTo ?? this.replyTo;
     const key = process.env.RESEND_API_KEY;
     if (!key) {
       this.log.log(`[email:dry-run] to=${to} reply-to=${replyAddress} subject="${subject}"`);
-      return;
+      return false;
     }
     try {
       const res = await fetch("https://api.resend.com/emails", {
@@ -39,8 +40,10 @@ export class EmailService {
       if (!res.ok) {
         this.log.warn(`Resend responded ${res.status}: ${await res.text()}`);
       }
+      return res.ok;
     } catch (err) {
       this.log.warn(`Email send failed: ${(err as Error).message}`);
+      return false;
     }
   }
 }

@@ -20,6 +20,8 @@ function page(path: string): string {
 export const customerLinks = {
   /** The application wizard — where verification is completed or corrected. */
   apply: () => page("/apply"),
+  /** Sign in, then straight back to the saved application (works on any device). */
+  resumeApplication: () => page("/account/login?next=/apply"),
   /** Account home: verification status, orders, repayments. */
   account: () => page("/account"),
   /** The marketplace — the "you're approved, go shop" destination. */

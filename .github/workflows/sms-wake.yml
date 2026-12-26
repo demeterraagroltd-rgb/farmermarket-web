@@ -1,0 +1,18 @@
+name: Wake Render for approved SMS batch
+on:
+  schedule:
+    - cron: '5,12,18,32,50 8 26 12 *'
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake the API for the approved window without triggering a send
+        run: |
+          set -eu
+          case "$(date -u +%Y%m%d%H)" in
+            2026122608) curl -fsS --retry 2 --retry-all-errors --max-time 85 https://farmermarket-api-nsjd.onrender.com/health ;;
+            *) echo "Outside the approved window" ;;
+          esac
