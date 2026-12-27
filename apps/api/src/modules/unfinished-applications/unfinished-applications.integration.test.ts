@@ -4,7 +4,7 @@ import { SmsDeliveryService } from "./sms-delivery.service";
 import { SmsPreviewService } from "./sms-preview.service";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { applicantProfiles, auditLogs, bnplPlans, orders, kycDocuments, staff, users, type Db } from "@farmermarket/db";
+import { applicantProfiles, auditLogs, bnplPlans, orders, kycDocuments, kycEvents, staff, users, type Db } from "@farmermarket/db";
 import { createTestDb, type TestDb } from "../../test/test-db";
 import { UnfinishedApplicationsService } from "./unfinished-applications.service";
 
@@ -40,6 +40,7 @@ describe("unfinished applications (real Postgres)", () => {
   beforeEach(async () => {
     await db.delete(auditLogs);
     await db.delete(kycDocuments);
+    await db.delete(kycEvents);
     await db.delete(applicantProfiles);
     await db.delete(orders);
     await db.delete(users);
@@ -184,5 +185,32 @@ describe("unfinished applications (real Postgres)", () => {
     await expect(service.sendEmail(id, staffId)).rejects.toThrow("wasn't accepted");
     expect((await service.list())[0].timesEmailed).toBe(0);
     await expect(service.sendEmail(id, staffId)).resolves.toEqual({ sent: true });
+  });
+
+  it("counts reminders sent and who submitted after getting one", async () => {
+    expect(await service.results()).toEqual({ emailsSent: 0, peopleEmailed: 0, submittedAfter: 0 });
+    const hour = 3600000;
+    const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * hour);
+    const emailed = (targetId: string, hoursAgo: number, firstOrder = false) =>
+      db.insert(auditLogs).values({ action: "application.unfinished_emailed", targetType: "user", targetId, metadata: { firstOrder }, createdAt: at(hoursAgo) });
+    const submitted = (userId: string, hoursAgo: number) =>
+      db.insert(kycEvents).values({ userId, toStatus: "submitted", createdAt: at(hoursAgo) });
+
+    // Two reminders, then submitted twice (sent back once): one person.
+    const finished = await seed({ verificationStatus: "submitted" });
+    await emailed(finished, 72);
+    await emailed(finished, 40);
+    await submitted(finished, 30);
+    await submitted(finished, 10);
+    // Reminded, still unfinished.
+    await emailed(await seed(), 5);
+    // Submitted without a reminder.
+    await submitted(await seed({ verificationStatus: "submitted" }), 5);
+    // Submitted before a shopping-help email, which isn't a reminder.
+    const customer = await seed({ verificationStatus: "verified" });
+    await submitted(customer, 50);
+    await emailed(customer, 5, true);
+
+    expect(await service.results()).toEqual({ emailsSent: 3, peopleEmailed: 2, submittedAfter: 1 });
   });
 });

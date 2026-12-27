@@ -21,12 +21,19 @@ interface Applicant {
   doNotEmail: boolean;
 }
 
+interface Results {
+  emailsSent: number;
+  peopleEmailed: number;
+  submittedAfter: number;
+}
+
 /**
  * People who created an account on /apply and never pressed Submit. Staff see
  * what's missing and decide who to email; nothing is sent automatically.
  */
 export function UnfinishedApplications({ firstOrder = false }: { firstOrder?: boolean }) {
   const [applicants, setApplicants] = useState<Applicant[] | null>(null);
+  const [results, setResults] = useState<Results | null>(null);
   const [olderOnly, setOlderOnly] = useState(false);
   const [allowed, setAllowed] = useState(true);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -39,6 +46,10 @@ export function UnfinishedApplications({ firstOrder = false }: { firstOrder?: bo
     const body = await res.json();
     if (!res.ok) throw new Error(body.message ?? "Couldn't load unfinished applications");
     setApplicants(body);
+    if (firstOrder) return;
+    // The list still works if the totals can't load.
+    const totals = await apiFetch("/v1/admin/unfinished-applications/results").catch(() => null);
+    setResults(totals?.ok ? await totals.json() : null);
   }, [firstOrder]);
 
   useEffect(() => {
@@ -75,6 +86,18 @@ export function UnfinishedApplications({ firstOrder = false }: { firstOrder?: bo
           {firstOrder ? "Offer help placing a first order." : "The first missing requirement indicates where to resume."} Emails require staff confirmation.
         </p>
       </div>
+      {results && (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
+            Emails sent<strong className="block text-xl">{results.emailsSent}</strong>
+            to {results.peopleEmailed} {results.peopleEmailed === 1 ? "person" : "people"}
+          </div>
+          <div className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
+            Submitted after an email<strong className="block text-xl">{results.submittedAfter}</strong>
+            of {results.peopleEmailed} emailed
+          </div>
+        </div>
+      )}
       {older && (
         <label className="flex items-center gap-2 text-sm text-text-medium">
           <input type="checkbox" checked={olderOnly} onChange={e => setOlderOnly(e.target.checked)} />

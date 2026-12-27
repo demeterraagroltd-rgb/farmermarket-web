@@ -1,6 +1,6 @@
 import { BadGatewayException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { and, desc, eq, inArray, isNull, ne, notExists } from "drizzle-orm";
-import { applicantProfiles, auditLogs, kycDocuments, orders, users, type Db } from "@farmermarket/db";
+import { and, desc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
+import { applicantProfiles, auditLogs, kycDocuments, kycEvents, orders, users, type Db } from "@farmermarket/db";
 import { DB } from "../../db/db.module";
 import { ID_DOC_KINDS, MISSING_ID_LABEL, missingProfileFields } from "../kyc/requirements";
 import { EmailService } from "../notifications/email.service";
@@ -93,6 +93,34 @@ export class UnfinishedApplicationsService {
         doNotEmail: mine.some((h) => h.action === DO_NOT_EMAIL),
       };
     });
+  }
+
+  /**
+   * How the reminders to finish an application are doing. "Submitted after"
+   * means they pressed Submit later than their first reminder; it can't prove
+   * the email is the reason. Shopping-help emails aren't counted.
+   */
+  async results() {
+    const firstEmails = this.db
+      .select({
+        userId: auditLogs.targetId,
+        sent: sql<number>`count(*)`.as("sent"),
+        firstAt: sql<Date>`min(${auditLogs.createdAt})`.as("first_at"),
+      })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, EMAILED), sql`${auditLogs.metadata}->>'firstOrder' is distinct from 'true'`))
+      .groupBy(auditLogs.targetId)
+      .as("first_emails");
+    const [totals] = await this.db
+      .select({
+        emailsSent: sql<number>`coalesce(sum(${firstEmails.sent}), 0)::int`,
+        peopleEmailed: sql<number>`count(*)::int`,
+        submittedAfter: sql<number>`count(*) filter (where exists (
+          select 1 from ${kycEvents} where ${kycEvents.userId}::text = ${firstEmails.userId}
+            and ${kycEvents.toStatus} = 'submitted' and ${kycEvents.createdAt} > ${firstEmails.firstAt}))::int`,
+      })
+      .from(firstEmails);
+    return totals;
   }
 
   /** A staff member chose to email this one person. */
