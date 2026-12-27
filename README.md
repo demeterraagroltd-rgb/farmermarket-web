@@ -6,7 +6,7 @@ in the Flutter app's repo.
 
 **This is live**, not just a local scaffold:
 
-- Web: https://farmermarket-web-api.vercel.app
+- Web: https://farmermarket.ng
 - API: https://farmermarket-api-nsjd.onrender.com (Swagger at `/docs`)
 
 Both are on free tiers. The API spins down after 15 minutes of

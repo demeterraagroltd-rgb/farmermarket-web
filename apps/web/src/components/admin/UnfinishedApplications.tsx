@@ -13,30 +13,44 @@ interface Applicant {
   email: string | null;
   phone: string;
   startedAt: string;
+  verifiedAt: string | null;
+  updatedAt: string;
   missing: string[];
   timesEmailed: number;
   lastEmailedAt: string | null;
   doNotEmail: boolean;
 }
 
+interface Results {
+  emailsSent: number;
+  peopleEmailed: number;
+  submittedAfter: number;
+}
+
 /**
  * People who created an account on /apply and never pressed Submit. Staff see
  * what's missing and decide who to email; nothing is sent automatically.
  */
-export function UnfinishedApplications() {
+export function UnfinishedApplications({ firstOrder = false }: { firstOrder?: boolean }) {
   const [applicants, setApplicants] = useState<Applicant[] | null>(null);
+  const [results, setResults] = useState<Results | null>(null);
+  const [olderOnly, setOlderOnly] = useState(false);
   const [allowed, setAllowed] = useState(true);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await apiFetch("/v1/admin/unfinished-applications");
+    const res = await apiFetch("/v1/admin/unfinished-applications" + (firstOrder ? "/first-order" : ""));
     if (res.status === 401 || res.status === 403) return setAllowed(false);
     const body = await res.json();
     if (!res.ok) throw new Error(body.message ?? "Couldn't load unfinished applications");
     setApplicants(body);
-  }, []);
+    if (firstOrder) return;
+    // The list still works if the totals can't load.
+    const totals = await apiFetch("/v1/admin/unfinished-applications/results").catch(() => null);
+    setResults(totals?.ok ? await totals.json() : null);
+  }, [firstOrder]);
 
   useEffect(() => {
     load().catch((e) => setMessage(e instanceof Error ? e.message : "Couldn't load unfinished applications"));
@@ -46,7 +60,7 @@ export function UnfinishedApplications() {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await apiFetch(`/v1/admin/unfinished-applications/${a.userId}/${action}`, { method: "POST" });
+      const res = await apiFetch(`/v1/admin/unfinished-applications/${a.userId}/${firstOrder && action === "email" ? "first-order" : action}`, { method: "POST" });
       const body = await res.json();
       if (!res.ok) throw new Error(body.message ?? "That didn't work");
       setMessage(action === "email" ? `Email sent to ${a.fullName}.` : `${a.fullName} won't be emailed about this.`);
@@ -60,27 +74,48 @@ export function UnfinishedApplications() {
   }
 
   if (!allowed) return null;
+  const cutoff = Date.now() - 86400000;
+  const older = applicants?.filter(a => Date.parse((firstOrder && a.verifiedAt) || a.updatedAt) <= cutoff);
+  const visible = olderOnly ? older : applicants;
 
   return (
     <section className="flex flex-col gap-3">
       <div>
-        <h2 className="text-lg font-semibold text-text-dark">Started but not submitted</h2>
+        <h2 className="text-lg font-semibold text-text-dark">{firstOrder ? "Verified · No orders yet" : "Started but not submitted"} {applicants && `(${applicants.length})`}</h2>
         <p className="text-sm text-text-muted">
-          See where each person stopped and decide whether to email them. Nothing is sent automatically.
+          {firstOrder ? "Offer help placing a first order." : "The first missing requirement indicates where to resume."} Emails require staff confirmation.
         </p>
       </div>
+      {results && (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
+            Emails sent<strong className="block text-xl">{results.emailsSent}</strong>
+            to {results.peopleEmailed} {results.peopleEmailed === 1 ? "person" : "people"}
+          </div>
+          <div className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
+            Submitted after an email<strong className="block text-xl">{results.submittedAfter}</strong>
+            of {results.peopleEmailed} emailed
+          </div>
+        </div>
+      )}
+      {older && (
+        <label className="flex items-center gap-2 text-sm text-text-medium">
+          <input type="checkbox" checked={olderOnly} onChange={e => setOlderOnly(e.target.checked)} />
+          {firstOrder ? "Verified" : "Profile last updated"} at least 24 hours ago ({older.length})
+        </label>
+      )}
       {message && <p role="status" className="text-sm text-text-medium">{message}</p>}
-      {applicants?.length === 0 && <p className="text-sm text-text-muted">Nobody right now.</p>}
-      {applicants?.map((a) => (
+      {visible?.length === 0 && <p className="text-sm text-text-muted">Nobody right now.</p>}
+      {visible?.map((a) => (
         <Card key={a.userId} className="p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-text-dark">{a.fullName}</span>
-                {a.missing.length === 0 && <Badge tone="gold">Only needs to submit</Badge>}
+                {!firstOrder && <Badge tone="gold">{a.missing.length ? "Next · " + a.missing[0].replace(/^your /, "") : "Review and submit"}</Badge>}
               </div>
               <p className="text-xs text-text-muted">
-                {a.phone} · {a.email ?? "no email"} · started {formatDateTime(a.startedAt)}
+                {a.phone} · {a.email ?? "no email"} · {firstOrder && a.verifiedAt ? "verified " + formatDateTime(a.verifiedAt) : "updated " + formatDateTime(a.updatedAt)}
               </p>
               {a.missing.length > 0 && (
                 <p className="mt-2 text-sm text-text-medium">
@@ -104,7 +139,7 @@ export function UnfinishedApplications() {
             ) : (
               <div className="flex items-center gap-2">
                 <Button variant="ghost" disabled={busy} onClick={() => act(a, "do-not-email")}>Don&apos;t email</Button>
-                <Button disabled={busy} onClick={() => setConfirming(a.userId)}>Email</Button>
+                <Button disabled={busy} onClick={() => setConfirming(a.userId)}>{firstOrder ? "Offer shopping help" : "Send reminder"}</Button>
               </div>
             )}
           </div>

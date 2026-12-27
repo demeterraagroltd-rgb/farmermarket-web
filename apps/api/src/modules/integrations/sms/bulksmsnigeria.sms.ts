@@ -12,10 +12,14 @@ export class BulkSmsNigeriaSender implements SmsSender {
   }
 
   async send(to: string, message: string): Promise<void> {
+    await this.sendTracked(to, message);
+  }
+
+  async sendTracked(to: string, message: string) {
     if (!/^234\d{10}$/.test(to)) throw new Error("SMS recipient must be a Nigerian number in 234 format.");
     if (!message.trim() || message.length > 1530) throw new Error("SMS message must contain 1–1530 characters.");
     let response: Response;
-    let body: { status?: string; code?: string; data?: { message_id?: string; recipients_count?: number; gateway_used?: string; requested_gateway?: string; route_notice?: string } };
+    let body: { status?: string; code?: string; data?: { message_id?: string; cost?: number | string; currency?: string; recipients_count?: number; gateway_used?: string; requested_gateway?: string; route_notice?: string } };
     try {
       response = await fetch("https://www.bulksmsnigeria.com/api/v2/sms", {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(20_000),
@@ -39,5 +43,25 @@ export class BulkSmsNigeriaSender implements SmsSender {
       && typeof body.data.route_notice === "string" && !!body.data.route_notice.trim();
     if (!["corporate", "direct-corporate", "otp"].includes(body.data.gateway_used ?? "") && !documentedFallback)
       throw new Error("BulkSMSNigeria used an unexpected route. Check transactional sender approval and delivery before resending.");
+    const { message_id, cost, currency } = body.data;
+    const costKobo = currency === "NGN" && /^\d+(?:\.\d{1,2})?$/.test(String(cost))
+      ? Math.round(Number(cost) * 100) : null;
+    return { messageId: message_id, costKobo };
+  }
+
+  async delivery(messageId: string) {
+    const res = await fetch("https://www.bulksmsnigeria.com/api/v2/delivery-reports?message_id=" + encodeURIComponent(messageId), {
+      redirect: "error", signal: AbortSignal.timeout(10000),
+      headers: { Authorization: "Bearer " + this.config.apiToken, Accept: "application/json" },
+    });
+    if (!res.ok) throw new Error("Delivery report unavailable");
+    const body = await res.json() as {
+      status?: string;
+      data?: { message_id?: string; summary?: { total?: number; delivered?: number; failed?: number } };
+    };
+    const summary = body.data?.summary;
+    if (body.status !== "success" || body.data?.message_id !== messageId || summary?.total !== 1)
+      throw new Error("Unconfirmed delivery report");
+    return summary.delivered === 1 ? "delivered" : summary.failed === 1 ? "failed" : "pending";
   }
 }

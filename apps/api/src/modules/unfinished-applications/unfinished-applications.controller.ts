@@ -19,6 +19,21 @@ export class UnfinishedApplicationsController {
     return this.unfinished.list();
   }
 
+  @Get("results")
+  results() {
+    return this.unfinished.results();
+  }
+
+  @Get("first-order")
+  firstOrder() {
+    return this.unfinished.list(undefined, true);
+  }
+
+  @Post(":userId/first-order")
+  firstOrderHelp(@CurrentStaff() staff: AuthenticatedStaff, @Param("userId", ParseUUIDPipe) userId: string) {
+    return this.unfinished.sendEmail(userId, staff.staffId, true);
+  }
+
   @Post(":userId/email")
   email(@CurrentStaff() staff: AuthenticatedStaff, @Param("userId", ParseUUIDPipe) userId: string) {
     return this.unfinished.sendEmail(userId, staff.staffId);

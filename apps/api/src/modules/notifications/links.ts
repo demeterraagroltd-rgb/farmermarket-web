@@ -1,4 +1,4 @@
-// Where the customer-facing web app lives. Every customer email links back
+// Where the customer-facing web app lives. Customer emails and SMS link back
 // into it, so the API needs to know the URL — apps/web/src/app/layout.tsx
 // keeps its own copy for metadata tags, and the API can't import from there.
 //
@@ -7,10 +7,10 @@
 // WEB_BASE_URL explicitly in every non-production environment (render.yaml,
 // .env.example), or a staging email will send customers to production.
 
-const FALLBACK_WEB_BASE_URL = "https://farmermarket-web-api.vercel.app";
+const FALLBACK_WEB_BASE_URL = "https://farmermarket.ng";
 
 function page(path: string): string {
-  const base = (process.env.WEB_BASE_URL ?? FALLBACK_WEB_BASE_URL).replace(/\/+$/, "");
+  const base = (process.env.WEB_BASE_URL?.trim() || FALLBACK_WEB_BASE_URL).replace(/\/+$/, "");
   return `${base}${path}`;
 }
 

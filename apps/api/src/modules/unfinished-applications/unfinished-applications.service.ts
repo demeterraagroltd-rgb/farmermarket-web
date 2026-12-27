@@ -1,6 +1,6 @@
 import { BadGatewayException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
-import { applicantProfiles, auditLogs, kycDocuments, users, type Db } from "@farmermarket/db";
+import { and, desc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
+import { applicantProfiles, auditLogs, kycDocuments, kycEvents, orders, users, type Db } from "@farmermarket/db";
 import { DB } from "../../db/db.module";
 import { ID_DOC_KINDS, MISSING_ID_LABEL, missingProfileFields } from "../kyc/requirements";
 import { EmailService } from "../notifications/email.service";
@@ -16,6 +16,8 @@ export interface UnfinishedApplication {
   email: string | null;
   phone: string;
   startedAt: Date;
+  verifiedAt: Date | null;
+  updatedAt: Date;
   /** What they still have to give us. Empty = they only have to press Submit. */
   missing: string[];
   timesEmailed: number;
@@ -38,14 +40,16 @@ export class UnfinishedApplicationsService {
     private readonly email: EmailService,
   ) {}
 
-  async list(userId?: string): Promise<UnfinishedApplication[]> {
+  async list(userId?: string, firstOrder = false): Promise<UnfinishedApplication[]> {
     const rows = await this.db
       .select({ profile: applicantProfiles })
       .from(applicantProfiles)
       .innerJoin(users, eq(users.id, applicantProfiles.userId))
       .where(
         and(
-          eq(applicantProfiles.verificationStatus, "unverified"),
+          eq(applicantProfiles.verificationStatus, firstOrder ? "verified" : "unverified"),
+          firstOrder ? notExists(this.db.select({ id: orders.id }).from(orders)
+            .where(eq(orders.userId, applicantProfiles.userId))) : isNull(applicantProfiles.submittedAt),
           isNull(users.deactivatedAt),
           userId ? eq(applicantProfiles.userId, userId) : undefined,
         ),
@@ -62,6 +66,7 @@ export class UnfinishedApplicationsService {
           inArray(kycDocuments.userId, ids),
           inArray(kycDocuments.kind, [...ID_DOC_KINDS]),
           ne(kycDocuments.status, "superseded"),
+          ne(kycDocuments.status, "rejected"),
         ),
       );
     const withId = new Set(idDocs.map((d) => d.userId));
@@ -80,7 +85,9 @@ export class UnfinishedApplicationsService {
         email: p.email,
         phone: p.phone,
         startedAt: p.createdAt,
-        missing: [...missingProfileFields(p), ...(withId.has(p.userId) ? [] : [MISSING_ID_LABEL])],
+        verifiedAt: p.verifiedAt,
+        updatedAt: p.updatedAt,
+        missing: firstOrder ? [] : [...missingProfileFields(p), ...(withId.has(p.userId) ? [] : [MISSING_ID_LABEL])],
         timesEmailed: sent.length,
         lastEmailedAt: sent[0]?.at ?? null,
         doNotEmail: mine.some((h) => h.action === DO_NOT_EMAIL),
@@ -88,14 +95,42 @@ export class UnfinishedApplicationsService {
     });
   }
 
+  /**
+   * How the reminders to finish an application are doing. "Submitted after"
+   * means they pressed Submit later than their first reminder; it can't prove
+   * the email is the reason. Shopping-help emails aren't counted.
+   */
+  async results() {
+    const firstEmails = this.db
+      .select({
+        userId: auditLogs.targetId,
+        sent: sql<number>`count(*)`.as("sent"),
+        firstAt: sql<Date>`min(${auditLogs.createdAt})`.as("first_at"),
+      })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, EMAILED), sql`${auditLogs.metadata}->>'firstOrder' is distinct from 'true'`))
+      .groupBy(auditLogs.targetId)
+      .as("first_emails");
+    const [totals] = await this.db
+      .select({
+        emailsSent: sql<number>`coalesce(sum(${firstEmails.sent}), 0)::int`,
+        peopleEmailed: sql<number>`count(*)::int`,
+        submittedAfter: sql<number>`count(*) filter (where exists (
+          select 1 from ${kycEvents} where ${kycEvents.userId}::text = ${firstEmails.userId}
+            and ${kycEvents.toStatus} = 'submitted' and ${kycEvents.createdAt} > ${firstEmails.firstAt}))::int`,
+      })
+      .from(firstEmails);
+    return totals;
+  }
+
   /** A staff member chose to email this one person. */
-  async sendEmail(userId: string, staffId: string) {
+  async sendEmail(userId: string, staffId: string, firstOrder = false) {
     if (this.sending.has(userId)) throw new ConflictException("This email is already being sent");
     this.sending.add(userId);
     try {
       // Re-read, rather than trust the page: they may have submitted since.
-      const [person] = await this.list(userId);
-      if (!person) throw new NotFoundException("This person has submitted, or their account is gone");
+      const [person] = await this.list(userId, firstOrder);
+      if (!person) throw new NotFoundException("This person has submitted, ordered, or left this list");
       if (person.doNotEmail) throw new ConflictException("This person asked not to be emailed");
       if (!person.email) throw new ConflictException("There's no email address for this person");
       if (person.lastEmailedAt && Date.now() - person.lastEmailedAt.getTime() < DAY_MS) {
@@ -103,7 +138,10 @@ export class UnfinishedApplicationsService {
       }
       const accepted = await this.email.send({
         to: person.email,
-        ...emails.applicationUnfinished(person.fullName, { hasId: !person.missing.includes(MISSING_ID_LABEL) }),
+        ...(firstOrder ? emails.firstOrderHelp(person.fullName) : emails.applicationUnfinished(person.fullName, {
+          hasId: person.missing.length === 0,
+          missing: person.missing,
+        })),
       });
       if (!accepted) throw new BadGatewayException("The email wasn't accepted for sending. Nothing was recorded.");
       await this.db.insert(auditLogs).values({
@@ -111,7 +149,7 @@ export class UnfinishedApplicationsService {
         action: EMAILED,
         targetType: "user",
         targetId: userId,
-        metadata: { missing: person.missing },
+        metadata: { firstOrder, missing: person.missing },
       });
       return { sent: true as const };
     } finally {

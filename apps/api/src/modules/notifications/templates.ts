@@ -48,9 +48,21 @@ export const emails = {
     ),
   }),
 
+  firstOrderHelp: (name: string) => ({
+    replyTo: APPLICANT_REPLY_TO,
+    subject: "Need help with your first Farmer Market order?",
+    html: wrap(
+      `<p>Hi ${esc(name.trim().split(/\s+/)[0] || "there")},</p>` +
+      `<p>Your account is verified. Choose your groceries, add them to your basket and review the payment terms before placing an order. Each order is reviewed separately.</p>` +
+      cta(customerLinks.marketplace(), "Browse groceries") +
+      `<p>Reply if you need help or would like to stop receiving reminders. Please never email passwords, codes or ID documents.</p>`,
+      APPLICANT_REPLY_TO,
+    ),
+  }),
+
   // Someone who started /apply and never pressed Submit. Sent by a staff
-  // member, one person at a time. Wording approved 2026-12-22.
-  applicationUnfinished: (name: string, opts: { hasId: boolean }) => ({
+  // member, one person at a time.
+  applicationUnfinished: (name: string, opts: { hasId: boolean; missing?: string[] }) => ({
     replyTo: APPLICANT_REPLY_TO,
     subject: opts.hasId
       ? "You're almost done: submit your Farmer Market application"
@@ -60,7 +72,7 @@ export const emails = {
         (opts.hasId
           ? `<p>We have your ID, but your application hasn't been submitted yet, so our team can't review it. Sign in, check your details and press <strong>Submit</strong>.</p>`
           : `<p>You started an application to buy food now and pay later with Farmer Market, but it isn't finished yet. Your details are saved, so you can carry on from where you stopped.</p>` +
-            `<p>Have these ready: your BVN, your NIN, and a photo of your ID card, passport or driver's licence.</p>`) +
+            (opts.missing?.length ? `<p>Next, complete ${esc(opts.missing[0]!)} in the secure application.</p>` : "")) +
         cta(customerLinks.resumeApplication(), "Continue my application") +
         `<p style="margin-top:24px">Sign in with your phone number and the password you chose. If you're stuck, reply to this email and we'll help. Please don't send your BVN, NIN or ID by email.</p>` +
         `<p>Don't want these reminders? Reply and tell us, and we'll stop.</p>`,

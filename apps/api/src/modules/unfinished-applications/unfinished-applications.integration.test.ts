@@ -1,7 +1,10 @@
 import "reflect-metadata";
+import { BulkSmsNigeriaSender } from "../integrations/sms/bulksmsnigeria.sms";
+import { SmsDeliveryService } from "./sms-delivery.service";
+import { SmsPreviewService } from "./sms-preview.service";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { applicantProfiles, auditLogs, kycDocuments, staff, users, type Db } from "@farmermarket/db";
+import { applicantProfiles, auditLogs, bnplPlans, orders, kycDocuments, kycEvents, staff, users, type Db } from "@farmermarket/db";
 import { createTestDb, type TestDb } from "../../test/test-db";
 import { UnfinishedApplicationsService } from "./unfinished-applications.service";
 
@@ -37,10 +40,69 @@ describe("unfinished applications (real Postgres)", () => {
   beforeEach(async () => {
     await db.delete(auditLogs);
     await db.delete(kycDocuments);
+    await db.delete(kycEvents);
     await db.delete(applicantProfiles);
+    await db.delete(orders);
     await db.delete(users);
     send.mockReset().mockResolvedValue(true);
     service = new UnfinishedApplicationsService(db, { send } as never);
+  });
+
+  it("sends approved recipients once, rechecks progress, and reconciles actual costs", async () => {
+    const updatedAt = new Date(Date.now() - 86400000 * 2);
+    await seed({ updatedAt });
+    const stopped = await seed({ updatedAt });
+    const preview = new SmsPreviewService(db);
+    const sender = new BulkSmsNigeriaSender({ apiToken: "test", senderId: "Farmer" });
+    const send = vi.spyOn(sender, "sendTracked").mockResolvedValue({ messageId: "abc", costKobo: 649 });
+    vi.spyOn(sender, "delivery").mockResolvedValue("delivered");
+    const svc = new SmsDeliveryService(db, preview, sender);
+    const at = new Date(Date.now() + 60000);
+    const { recipients } = await preview.evaluate(false, at);
+    await svc.schedule(at, recipients);
+    await expect(svc.schedule(at, recipients)).rejects.toThrow("Already scheduled");
+    await svc.dispatch();
+    expect(send).not.toHaveBeenCalled();
+    await db.update(applicantProfiles).set({ verificationStatus: "submitted" }).where(eq(applicantProfiles.userId, stopped));
+    const clock = vi.spyOn(Date, "now").mockReturnValue(+at);
+    try {
+      await Promise.all([svc.dispatch(+at), new SmsDeliveryService(db, preview, sender).dispatch(+at)]);
+      await svc.dispatch(+at);
+      expect(send).toHaveBeenCalledTimes(1);
+      const report = await svc.report(true);
+      expect(report.actualKobo).toBe(649);
+      expect(report.rows.map(r => r.state).sort()).toEqual(["delivered", "skipped"]);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("shares edited preview wording without changing the original or recording delivery", async () => {
+    const preview = new SmsPreviewService(db);
+    await expect(preview.saveDraft(staffId, "otp", "test")).rejects.toThrow();
+    await expect(preview.saveDraft(staffId, "id", "x".repeat(161))).rejects.toThrow();
+    await preview.saveDraft(staffId, "id", "Farmer Market: Please finish your application.");
+    const plan = await preview.run();
+    expect(plan.templates.id).toContain("Please finish");
+    expect(plan.defaults.id).toContain("Upload one");
+    expect(plan.used).toBe(0);
+  });
+
+  it("previews read-only and records only one simulation across retries", async () => {
+    const now = new Date();
+    const updatedAt = new Date(+now - 30 * 3600000);
+    const eligible = await seed({ ...COMPLETE, updatedAt });
+    await seed({ verificationStatus: "submitted", updatedAt });
+    await seed({ updatedAt }, now);
+    const blocked = await seed({ updatedAt });
+    await service.markDoNotEmail(blocked, staffId);
+    const preview = new SmsPreviewService(db);
+    const result = await preview.run(false, now);
+    expect(result.rows).toMatchObject([{ template: "id", firstName: "Ada" }]);
+    expect(JSON.stringify(result)).not.toContain(eligible);
+    expect((await preview.run(true, now)).rows).toEqual(result.rows);
+    expect(await preview.run(true, now)).toMatchObject({ rows: [], used: 698 });
+    expect(send).not.toHaveBeenCalled();
+    await db.update(applicantProfiles).set({ verificationStatus: "submitted" }).where(eq(applicantProfiles.userId, eligible));
+    expect((await preview.run(false, new Date(+now + 72 * 3600000))).rows).toEqual([]);
   });
 
   it("lists only people who never submitted, and never emails by itself", async () => {
@@ -76,8 +138,26 @@ describe("unfinished applications (real Postgres)", () => {
     expect(await db.select().from(auditLogs)).toMatchObject([{ targetId: id, actorStaffId: staffId }]);
   });
 
-  it("uses the 'almost done' email once an ID is uploaded", async () => {
-    const id = await seed();
+  it("rechecks order history before sending from a stale page", async () => {
+    const userId = await seed({ verificationStatus: "verified" });
+    const [plan] = await db.insert(bnplPlans).values({ name: "Test", durationMonths: 1 }).returning();
+    await db.insert(orders).values({ userId, bnplPlanId: plan.id, subtotalKobo: 100n, totalKobo: 100n });
+    expect(await service.list(undefined, true)).toHaveLength(0);
+    await expect(service.sendEmail(userId, staffId, true)).rejects.toThrow("ordered");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("only offers shopping help to verified customers without orders", async () => {
+    const id = await seed({ verificationStatus: "verified" });
+    const pending = await seed({ verificationStatus: "submitted" });
+    expect((await service.list(undefined, true)).map(p => p.userId)).toEqual([id]);
+    await expect(service.sendEmail(pending, staffId, true)).rejects.toThrow();
+    await service.sendEmail(id, staffId, true);
+    expect(send.mock.calls[0][0].html).toContain("/marketplace");
+  });
+
+  it("uses the 'almost done' email only when the profile and ID are ready", async () => {
+    const id = await seed(COMPLETE);
     await db.insert(kycDocuments).values({ userId: id, kind: "passport", cloudinaryPublicId: "x" });
     await service.sendEmail(id, staffId);
     expect(send.mock.calls[0][0].subject).toContain("almost done");
@@ -105,5 +185,32 @@ describe("unfinished applications (real Postgres)", () => {
     await expect(service.sendEmail(id, staffId)).rejects.toThrow("wasn't accepted");
     expect((await service.list())[0].timesEmailed).toBe(0);
     await expect(service.sendEmail(id, staffId)).resolves.toEqual({ sent: true });
+  });
+
+  it("counts reminders sent and who submitted after getting one", async () => {
+    expect(await service.results()).toEqual({ emailsSent: 0, peopleEmailed: 0, submittedAfter: 0 });
+    const hour = 3600000;
+    const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * hour);
+    const emailed = (targetId: string, hoursAgo: number, firstOrder = false) =>
+      db.insert(auditLogs).values({ action: "application.unfinished_emailed", targetType: "user", targetId, metadata: { firstOrder }, createdAt: at(hoursAgo) });
+    const submitted = (userId: string, hoursAgo: number) =>
+      db.insert(kycEvents).values({ userId, toStatus: "submitted", createdAt: at(hoursAgo) });
+
+    // Two reminders, then submitted twice (sent back once): one person.
+    const finished = await seed({ verificationStatus: "submitted" });
+    await emailed(finished, 72);
+    await emailed(finished, 40);
+    await submitted(finished, 30);
+    await submitted(finished, 10);
+    // Reminded, still unfinished.
+    await emailed(await seed(), 5);
+    // Submitted without a reminder.
+    await submitted(await seed({ verificationStatus: "submitted" }), 5);
+    // Submitted before a shopping-help email, which isn't a reminder.
+    const customer = await seed({ verificationStatus: "verified" });
+    await submitted(customer, 50);
+    await emailed(customer, 5, true);
+
+    expect(await service.results()).toEqual({ emailsSent: 3, peopleEmailed: 2, submittedAfter: 1 });
   });
 });
