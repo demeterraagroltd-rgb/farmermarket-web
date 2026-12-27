@@ -19,6 +19,11 @@ export class UnfinishedApplicationsController {
     return this.unfinished.list();
   }
 
+  @Get("results")
+  results() {
+    return this.unfinished.results();
+  }
+
   @Get("first-order")
   firstOrder() {
     return this.unfinished.list(undefined, true);
