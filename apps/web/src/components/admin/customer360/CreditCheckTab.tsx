@@ -5,6 +5,7 @@ import { apiFetch } from "../../../lib/auth";
 import { formatNaira } from "../../../lib/format";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { AppraisalReports } from "../AppraisalReports";
 import { NotStoredYet, Row, Section, Updated, type TabProps } from "./parts";
 
 // The AI credit check: deterministic rules + a DeepSeek second opinion, run on
@@ -94,6 +95,7 @@ export function CreditCheckTab({ data, role }: TabProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      <AppraisalReports userId={customerId} />
       <Section
         title="Credit check"
         description={`Rules${aiEnabled ? " + AI review (DeepSeek)" : " only — AI review is off (no DEEPSEEK_API_KEY)"}. Uses the stored bank data; refresh it first if it is stale. This is a recommendation — it does not change the customer's limit.`}

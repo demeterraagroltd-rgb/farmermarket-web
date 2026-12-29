@@ -8,6 +8,7 @@ import {
   sessions,
   orders,
   applicantProfiles,
+  appraisalReports,
   bankAccounts,
   bankTransactions,
   financialSummaries,
@@ -246,6 +247,7 @@ export class CustomersService {
       await tx.delete(identityVerifications).where(eq(identityVerifications.userId, id));
       await tx.delete(monoSyncLogs).where(eq(monoSyncLogs.userId, id));
       await tx.delete(bankAccounts).where(eq(bankAccounts.userId, id));
+      await tx.delete(appraisalReports).where(eq(appraisalReports.userId, id));
       await tx.delete(kycEvents).where(eq(kycEvents.userId, id));
       await tx.delete(kycDocuments).where(eq(kycDocuments.userId, id));
       await tx.delete(applicantProfiles).where(eq(applicantProfiles.userId, id));

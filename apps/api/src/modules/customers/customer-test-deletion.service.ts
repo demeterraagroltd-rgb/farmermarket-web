@@ -97,6 +97,7 @@ export class CustomerTestDeletionService {
       await tx.delete(s.monoSyncLogs).where(eq(s.monoSyncLogs.userId, id));
       await tx.delete(s.bankAccounts).where(eq(s.bankAccounts.userId, id));
       await tx.delete(s.monoCustomers).where(eq(s.monoCustomers.userId, id));
+      await tx.delete(s.appraisalReports).where(eq(s.appraisalReports.userId, id));
       await tx.delete(s.kycEvents).where(eq(s.kycEvents.userId, id));
       await tx.delete(s.kycDocuments).where(eq(s.kycDocuments.userId, id));
       await tx.delete(s.applicantProfiles).where(eq(s.applicantProfiles.userId, id));
