@@ -90,7 +90,6 @@ interface FormState {
   jobTitle: string;
   netMonthlySalaryNaira: string;
   salaryDay: string;
-  requestedLimitNaira: string;
   nokName: string;
   nokRelationship: string;
   nokPhone: string;
@@ -118,7 +117,6 @@ const EMPTY_FORM: FormState = {
   jobTitle: "",
   netMonthlySalaryNaira: "",
   salaryDay: "",
-  requestedLimitNaira: "",
   nokName: "",
   nokRelationship: "",
   nokPhone: "",
@@ -176,7 +174,6 @@ export default function ApplyPage() {
             stateOfOrigin: p.stateOfOrigin ?? "", lgaOfOrigin: p.lgaOfOrigin ?? "",
             employer: p.employer ?? "", jobTitle: p.jobTitle ?? "",
             netMonthlySalaryNaira: p.netMonthlySalaryKobo == null ? "" : String(Number(p.netMonthlySalaryKobo) / 100),
-            requestedLimitNaira: p.requestedLimitKobo == null ? "" : String(Number(p.requestedLimitKobo) / 100),
             salaryDay: p.salaryDay == null ? "" : String(p.salaryDay),
             nokName: kin.name ?? "", nokRelationship: kin.relationship ?? "", nokPhone: kin.phone ?? "",
           });
@@ -382,9 +379,6 @@ export default function ApplyPage() {
           jobTitle: form.jobTitle.trim(),
           netMonthlySalaryNaira: Number(form.netMonthlySalaryNaira),
           salaryDay: form.salaryDay ? Number(form.salaryDay) : undefined,
-          requestedLimitNaira: form.requestedLimitNaira
-            ? Number(form.requestedLimitNaira)
-            : undefined,
         });
         // TODO(mono): a "Link salary account" step slots in here — Mono Connect
         // widget → exchange code → PATCH monoAccountId + verified income.
@@ -719,7 +713,6 @@ export default function ApplyPage() {
                       ))}
                     </Select>
                   </div>
-                  <Input type="number" label="How much credit would you like? ₦ (optional)" value={form.requestedLimitNaira} onChange={(e) => update("requestedLimitNaira", e.target.value)} min={0} />
                 </>
               )}
 

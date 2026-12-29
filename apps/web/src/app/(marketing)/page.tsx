@@ -34,7 +34,7 @@ const HOW_IT_WORKS = [
   {
     icon: BriefcaseIcon,
     title: "Apply",
-    body: "Tell us who you are, where you work, and how much credit you'd like — takes a few minutes.",
+    body: "Tell us who you are and where you work — takes a few minutes.",
   },
   {
     icon: CheckIcon,
@@ -52,7 +52,7 @@ const FAQS = [
   {
     question: "How much credit can I get?",
     answer:
-      "It depends on your income and employment — you tell us how much you'd like when you apply, a credit officer reviews it, and your approved limit may be the full amount or an adjusted one that fits your circumstances.",
+      "It depends on your income and employment. A credit officer reviews your application and sets a limit that fits your circumstances.",
   },
   {
     question: "Is there interest?",
