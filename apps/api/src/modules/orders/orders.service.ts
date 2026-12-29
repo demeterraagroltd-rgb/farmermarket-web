@@ -60,7 +60,7 @@ export class OrdersService {
   }
 
   /**
-   * Tell the buyer how to set up repayment for an approved order: email plus
+   * Tell the buyer how to set up repayment for an open order, approved or not: email plus
    * SMS. The link opens their order page, where they enter their bank account
    * and get Recova's approval link. Sends nothing to Recova itself.
    */
@@ -94,7 +94,7 @@ export class OrdersService {
     if (!isNigerianMobile(phone)) sms = "invalid_phone";
     else if (this.sms?.live) {
       try {
-        await this.sms.send(phone, `Farmer Market: your order of ${total} is approved. Set up your repayment to complete it: ${link}`);
+        await this.sms.send(phone, `Farmer Market: your order of ${total} is waiting on your repayment setup. Set it up so we can complete your order: ${link}`);
         sms = "sent";
       } catch {
         sms = "failed";

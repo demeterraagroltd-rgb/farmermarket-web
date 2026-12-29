@@ -8,6 +8,7 @@ import { PageHeader, Card } from "../../../../../components/ui/Card";
 import { Badge } from "../../../../../components/ui/Badge";
 import { Button } from "../../../../../components/ui/Button";
 import { Textarea } from "../../../../../components/ui/Field";
+import { AppraisalReports } from "../../../../../components/admin/AppraisalReports";
 import { TONE, Field, BankAnalysisView, IdentityLookupView, type BankAnalysis } from "../../../../../components/admin/kyc-review";
 
 interface Doc {
@@ -405,6 +406,7 @@ export default function KycDetailPage() {
 
         {/* Right — sticky decision */}
         <div className="flex flex-col gap-6 xl:sticky xl:top-6 xl:self-start">
+          <AppraisalReports userId={userId} />
           <DecisionSignals profile={p} documents={data.documents} />
           <Card className="p-6">
             <h3 className="mb-3 text-sm font-bold text-text-dark">Decision</h3>

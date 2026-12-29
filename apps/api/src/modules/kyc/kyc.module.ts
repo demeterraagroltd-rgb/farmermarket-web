@@ -7,6 +7,8 @@ import { DirectDebitModule } from "../direct-debit/direct-debit.module";
 import { KycService } from "./kyc.service";
 import { CustomerRegisterController, KycController } from "./kyc.controller";
 import { AdminKycController } from "./admin-kyc.controller";
+import { AppraisalReportsController } from "./appraisal-reports.controller";
+import { AppraisalReportsService } from "./appraisal-reports.service";
 import { MonoWebhookController } from "./mono-webhook.controller";
 
 @Module({
@@ -16,9 +18,10 @@ import { MonoWebhookController } from "./mono-webhook.controller";
     CustomerRegisterController,
     KycController,
     AdminKycController,
+    AppraisalReportsController,
     MonoWebhookController,
   ],
-  providers: [KycService],
+  providers: [KycService, AppraisalReportsService],
   exports: [KycService], // OrdersService uses assertVerified / getVerificationStatus
 })
 export class KycModule {}
