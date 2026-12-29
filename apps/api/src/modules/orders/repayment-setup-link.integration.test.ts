@@ -40,6 +40,8 @@ describe("Repayment setup link", () => {
   it("also reminds customers whose order is waiting on repayment setup", async () => {
     vi.stubEnv("RECOVA_DATA_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
     expect(await service().sendRepaymentSetupLink(pending, staffId)).toMatchObject({ email: "sent" });
+    // The order is still pending, so the text must not say otherwise.
+    expect(sms.send).toHaveBeenLastCalledWith(expect.any(String), expect.not.stringContaining("approved"));
   });
 
   it("never asks Pay Now customers to set up repayment", async () => {
