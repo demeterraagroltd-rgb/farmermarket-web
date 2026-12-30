@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { RECOVA_STATUS_LABEL } from "../../lib/recova-status";
+import { useEffect, useState, type FormEvent } from "react";
+import { RECOVA_STATUS_LABEL, recovaFailure } from "../../lib/recova-status";
 import { apiFetch } from "../../lib/auth";
 import { Card } from "../ui/Card";
 import { RecovaReadiness, type RecovaReadinessReport } from "./RecovaReadiness";
@@ -11,7 +11,7 @@ type Status = { enabled: boolean; tokenConfigured: boolean; configurationReady: 
   readiness?: RecovaReadinessReport;
   customerSetup?: { draftAvailable: boolean; submissionEnabled: boolean; issues: string[] } };
 type ConsentRow = { reference: string; status: string; purpose: string; bankCode: string; accountLast4: string;
-  submittedAt: string | null; createdAt: string; orderId: string; total: number; customerName: string | null };
+  httpStatus?: number | null; submittedAt: string | null; createdAt: string; orderId: string; total: number; customerName: string | null };
 const RESENDABLE = new Set(["awaiting_consent", "needs_review", "expired"]);
 const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" }) : "—";
 export function RecovaProduction() {
@@ -22,6 +22,9 @@ export function RecovaProduction() {
   const [result, setResult] = useState<unknown>(null);
   const [consents, setConsents] = useState<ConsentRow[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reopening, setReopening] = useState<ConsentRow | null>(null);
+  const [note, setNote] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   async function loadConsents() {
     try {
       const response = await apiFetch("/v1/admin/recova/production/consents", { cache: "no-store" });
@@ -36,7 +39,7 @@ export function RecovaProduction() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.message ?? `Request failed (${response.status})`);
       if (path === "status") setStatus(body);
-      else setResult(body);
+      else { setResult(body); if (body.problem) setError(body.problem); }
     } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); }
     finally { setBusy(false); }
   }
@@ -50,7 +53,23 @@ export function RecovaProduction() {
       setResult(body);
       setNotice(body.ok
         ? `Recova accepted the resend for ${row.customerName ?? "the customer"}. The SMS should arrive within a few minutes.`
-        : `Recova did not accept the resend (HTTP ${body.httpStatus}). See the response below.`);
+        : `Recova did not accept the resend (HTTP ${body.httpStatus}). ${body.problem ?? ""} See the response below.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); }
+    finally { setBusy(false); }
+  }
+  function startReopen(row: ConsentRow | null) { setReopening(row); setNote(""); setConfirmed(false); setError(null); setNotice(null); }
+  async function reopen(event: FormEvent) {
+    event.preventDefault();
+    if (!reopening) return;
+    setBusy(true); setError(null); setResult(null); setNotice(null);
+    try {
+      const response = await apiFetch(`/v1/admin/recova/production/consent/${encodeURIComponent(reopening.reference)}/reopen`, { method: "POST", body: JSON.stringify({ recovaConfirmedMissing: confirmed, note }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message ?? `Request failed (${response.status})`);
+      const name = reopening.customerName ?? "the customer";
+      startReopen(null);
+      setNotice(`Setup reopened. Nothing has been sent to Recova: ask ${name} to open the order and send the request again.`);
+      await loadConsents();
     } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); }
     finally { setBusy(false); }
   }
@@ -86,7 +105,7 @@ export function RecovaProduction() {
           <thead className="text-xs text-slate-500"><tr><th className="p-2">Customer</th><th className="p-2">Status</th><th className="p-2">Amount</th><th className="p-2">Account</th><th className="p-2">Sent</th><th className="p-2">Loan reference</th><th className="p-2" /></tr></thead>
           <tbody>{consents.map((c) => <tr key={c.reference} className="border-t align-top">
             <td className="p-2"><a className="font-semibold text-emerald-800 underline" href={`/dashboard/orders/${c.orderId}/review`}>{c.customerName ?? "Customer"}</a></td>
-            <td className="p-2">{RECOVA_STATUS_LABEL[c.status] ?? c.status}</td>
+            <td className="p-2">{RECOVA_STATUS_LABEL[c.status] ?? c.status}{c.status === "needs_review" && c.httpStatus !== undefined && <span className="mt-1 block text-xs text-red-800">{recovaFailure(c.httpStatus)}</span>}</td>
             <td className="p-2">{new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(c.total)}</td>
             <td className="p-2">{c.purpose} · ••{c.accountLast4}</td>
             <td className="p-2 whitespace-nowrap">{when(c.submittedAt)}</td>
@@ -94,9 +113,20 @@ export function RecovaProduction() {
             <td className="p-2 space-y-1">
               <button className="block text-sm font-semibold text-emerald-800 underline" disabled={busy} onClick={() => setReference(c.reference)}>Use below</button>
               {RESENDABLE.has(c.status) && <button className="block whitespace-nowrap text-sm font-semibold text-emerald-800 underline disabled:opacity-40" disabled={busy} onClick={() => void resend(c)}>Resend token</button>}
+              {c.status === "needs_review" && <button className="block whitespace-nowrap text-sm font-semibold text-emerald-800 underline disabled:opacity-40" disabled={busy} onClick={() => startReopen(c)}>Allow retry</button>}
             </td>
           </tr>)}</tbody>
         </table></div>}
+      {reopening && <form onSubmit={event => void reopen(event)} className="mt-3 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+        <p className="font-semibold">Let {reopening.customerName ?? "this customer"} send this setup again</p>
+        <p className="break-all font-mono text-xs">{reopening.reference}</p>
+        <p>First ask Recova whether this request exists. We also check with Recova now, and only reopen the setup if it finds no consent and no mandate.</p>
+        <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy} required />Recova has confirmed that this request does not exist.</label>
+        <label className="block">Who confirmed it, and when?<textarea className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2" value={note} onChange={e => setNote(e.target.value)} minLength={10} maxLength={500} disabled={busy} required /></label>
+        {error && <p role="alert" className="text-red-800">{error}</p>}
+        <button className={button} disabled={busy || !confirmed || note.trim().length < 10}>Check and allow retry</button>
+        <button type="button" className="ml-3 font-semibold text-emerald-800 underline" disabled={busy} onClick={() => startReopen(null)}>Cancel</button>
+      </form>}
       {notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
     </div>
     <div className="border-t pt-5">

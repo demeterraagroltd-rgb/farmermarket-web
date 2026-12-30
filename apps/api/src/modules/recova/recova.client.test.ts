@@ -32,4 +32,20 @@ describe("Recova staging transport", () => {
     await expect(requestSandbox("create-consent", "fm-sandbox-test", {})).rejects.toThrow("may have arrived");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it("names a malformed saved key, using the real fetch, which rejects it before any traffic", async () => {
+    vi.stubEnv("RECOVA_SANDBOX_ENABLED", "true"); vi.stubEnv("RECOVA_API_TOKEN", "unit-test\u2026secret");
+    const error = await requestSandbox("mandate", "fm-sandbox-test").catch((e: Error) => e) as Error;
+    expect(error.message).toContain("invalid Recova key or address");
+    expect(error.message).not.toContain("secret");
+  });
+  it("surfaces a refusal wrapped in another status, and says why no response arrived", async () => {
+    vi.stubEnv("RECOVA_SANDBOX_ENABLED", "true"); vi.stubEnv("RECOVA_API_TOKEN", "unit-test-secret");
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: "Response status code does not indicate success: 403 (Forbidden)." }), { status: 500 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await requestSandbox("mandate", "fm-sandbox-test")).toMatchObject({ httpStatus: 500, providerStatus: 403, authentication: "rejected", problem: expect.stringContaining("error 403") });
+    fetch.mockRejectedValue(new TypeError("fetch failed unit-test-secret", { cause: { code: "ECONNRESET" } }));
+    const error = await requestSandbox("mandate", "fm-sandbox-test").catch((e: Error) => e);
+    expect((error as Error).message).toContain("ECONNRESET");
+    expect((error as Error).message).not.toContain("unit-test-secret");
+  });
 });

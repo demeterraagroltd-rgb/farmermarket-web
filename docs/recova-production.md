@@ -46,7 +46,7 @@ Routes are admin/super-admin only, with staff authentication:
 - GET /v1/admin/recova/production/consent/:reference
 - GET /v1/admin/recova/production/mandate/:reference
 
-No POST endpoints exist in the staff lookup namespace. Production requests never use the
+The only staff POST endpoints are token resend and reopening a stuck setup. Production requests never use the
 staging credentials, follow redirects or retry a mutation. Identity fields are
 masked in returned production records; secrets are redacted. Results are not
 cached or written to customer repayment records.
@@ -115,6 +115,15 @@ CreateConsentRequest POST. Ambiguous outcomes become needs_review and are
 never automatically resubmitted, even after a process restart. Refreshing status
 uses GET lookups and may recover the original link. Unknown provider statuses
 do not confirm activation. Active means mandate active, not money received.
+
+A setup in needs_review shows the status Recova answered with. If Recova
+confirms the request never reached them, staff can use **Allow retry** on
+`/dashboard/recova` (POST /v1/admin/recova/production/consent/:reference/reopen).
+It requires a note of who confirmed it, a wait of 10 minutes since sending, and
+HTTP 404 from both the mandate and consent lookups; any other answer, including
+403, refuses. It returns the setup to draft and writes an audit log. It sends
+nothing: the customer sends again with their transaction PIN and the same
+reference. Failed Recova calls are logged by the API as `RecovaClient` warnings.
 
 Additional environment settings (live defaults remain off):
 

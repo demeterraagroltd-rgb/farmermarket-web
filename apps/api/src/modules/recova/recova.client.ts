@@ -1,6 +1,8 @@
-import { ServiceUnavailableException } from "@nestjs/common";
+import { Logger, ServiceUnavailableException } from "@nestjs/common";
 import { productionConnection } from "./recova-production.config";
 import { assertConsentSubmissionEnabled } from "./recova-consent.config";
+
+const log = new Logger("RecovaClient");
 
 export const RECOVA_STAGING = "https://staging.recova.ng/recova_ofi_handshake/api";
 export type SandboxOperation = "consent" | "mandate" | "create-consent" | "resend-consent" | "cancel-mandate";
@@ -19,6 +21,32 @@ function redact(value: unknown, token: string): unknown {
     /token|password|secret|authorization/i.test(k) ? "[redacted]" : redact(v, token),
   ]));
   return value;
+}
+
+/** Recova wraps refusals from its own backend, e.g. an HTTP 500 whose message says 403. */
+export function providerStatus(httpStatus: number, body: unknown): number {
+  const message = body && typeof body === "object" && "message" in body ? body.message : null;
+  const inner = httpStatus >= 400 && typeof message === "string" ? /does not indicate success: (\d{3})\b/.exec(message) : null;
+  return inner ? Number(inner[1]) : httpStatus;
+}
+
+/** Plain explanation of a failed answer, or null when it succeeded or found nothing. */
+export function providerProblem(result: { ok: boolean; httpStatus: number; providerStatus: number }): string | null {
+  if (result.ok || result.httpStatus === 404) return null;
+  return result.providerStatus === 401 || result.providerStatus === 403
+    ? `Recova refused our request (error ${result.providerStatus}). Farmer Market's access needs to be fixed with Recova.`
+    : `Recova returned an error (${result.providerStatus}). Try again later.`;
+}
+
+/** Why no response arrived. Uses only error codes, since messages could echo a secret. */
+function transportReason(error: unknown): string {
+  if (!(error instanceof Error)) return "connection failed";
+  if (error.name === "TimeoutError") return "timed out after 25 seconds";
+  // fetch only rejects without a cause when it refuses our own headers or URL.
+  if (error instanceof TypeError && !error.cause) return "invalid Recova key or address saved on our server";
+  const cause = error.cause as { code?: unknown; message?: unknown } | undefined;
+  if (cause?.message === "unexpected redirect") return "unexpected redirect";
+  return typeof cause?.code === "string" && /^[A-Z0-9_]{1,50}$/.test(cause.code) ? cause.code : "connection failed";
 }
 
 /** Fixed staging destination, no redirect following and no automatic POST retry. */
@@ -78,18 +106,27 @@ async function sendRequest(baseUrl: string, token: string, environment: "staging
     const raw = await response.text();
     let body: unknown;
     try { body = JSON.parse(raw); } catch { body = raw.slice(0, 2000); }
+    const upstream = providerStatus(response.status, body);
+    const outcome = { httpStatus: response.status, ok: response.ok, providerStatus: upstream };
+    if (providerProblem(outcome)) {
+      const safe = maskIdentity(redact(body, token));
+      const message = safe && typeof safe === "object" && "message" in safe ? String(safe.message).slice(0, 200) : "no message";
+      log.warn(`Recova ${environment} ${operation} for ${reference} failed: HTTP ${response.status}, provider status ${upstream}: ${message}`);
+    }
     return {
-      environment, operation, reference, httpStatus: response.status, ok: response.ok,
-      authentication: response.status === 401 || response.status === 403 ? "rejected" : "not_verified",
+      environment, operation, reference, ...outcome, problem: providerProblem(outcome),
+      authentication: upstream === 401 || upstream === 403 ? "rejected" : "not_verified",
       body: environment === "production" ? maskIdentity(redact(body, token)) : redact(body, token),
       note: response.status === 404 ? "No matching test record or endpoint was found. Inspect the provider message; a 404 alone does not establish token validity."
         : operation === "create-consent" ? "Consent request only. Open consentApprovalUrl as the test customer (no SMS callback is registered yet), then retrieve consent and mandate status. This is not activation or payment confirmation."
         : operation === "cancel-mandate" ? "Retrieve the mandate to confirm its status is Cancelled." : null,
     };
-  } catch {
+  } catch (error) {
+    const reason = transportReason(error);
+    log.warn(`Recova ${environment} ${operation} for ${reference} got no response: ${reason}`);
     throw new ServiceUnavailableException(isPost
       ? "No confirmed response from Recova. The request may have arrived: look up this reference before taking further action."
-      : "Recova lookup did not complete. Check connectivity and retry the lookup.");
+      : `We could not get an answer from Recova (${reason}). Please try again shortly.`);
   }
 }
 

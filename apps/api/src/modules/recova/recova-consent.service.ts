@@ -1,11 +1,11 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { applicantProfiles, bnplPlans, debitMandates, orders, recovaConsents, repaymentSchedules, type Db } from "@farmermarket/db";
 import { DB } from "../../db/db.module";
 import { decryptSecretOrNull, encryptSecret } from "../../common/crypto/reversible-secret";
 import { AuthService } from "../auth/auth.service";
-import { requestProductionConsent, requestProductionLookup } from "./recova.client";
+import { providerProblem, requestProductionConsent, requestProductionLookup } from "./recova.client";
 import { assertConsentSubmissionEnabled, consentSetupStatus, CONSENT_VERSION, RECOVA_DATA_KEY, safeConsentUrl } from "./recova-consent.config";
 import { buildInstallments, isPayNow } from "../orders/installments";
 
@@ -31,7 +31,7 @@ const toNaira = (value: bigint) => {
 };
 const object = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 /** Repayment is set up while the order awaits approval, or after it for older orders. */
-const setupOpen = (order: typeof orders.$inferSelect) =>
+export const setupOpen = (order: typeof orders.$inferSelect) =>
   order.status === "pending_approval" || (!!order.approvedAt && !["cancelled", "rejected"].includes(order.status));
 /** Tenure in the provider's unit, counted from when the order was placed. */
 const loanTenure = (unit: string | undefined, order: typeof orders.$inferSelect, plan: typeof bnplPlans.$inferSelect, lastDue: Date) =>
@@ -88,7 +88,7 @@ export class RecovaConsentService {
       accountLast4: consent.accountLast4, bankCode: consent.bankCode, schedule: consent.scheduleSnapshot,
       approvalUrl: ["awaiting_consent", "processing"].includes(consent.status)
         ? safeConsentUrl(decryptSecretOrNull(consent.approvalUrlEncrypted, RECOVA_DATA_KEY)) : null,
-      checkedAt: consent.checkedAt, submittedAt: consent.submittedAt };
+      checkedAt: consent.checkedAt, submittedAt: consent.submittedAt, httpStatus: consent.httpStatus };
   }
 
   private async loan(userId: string, orderId: string, db: Db | Tx) {
@@ -175,7 +175,7 @@ export class RecovaConsentService {
         ? safeConsentUrl(body.consentApprovalUrl) : null;
       const status = response.ok && url ? "awaiting_consent" : "needs_review";
       // A concurrent callback may already have advanced the state.
-      await this.db.update(recovaConsents).set({ status, httpStatus: response.httpStatus,
+      await this.db.update(recovaConsents).set({ status, httpStatus: response.providerStatus,
         approvalUrlEncrypted: url ? encryptSecret(url, RECOVA_DATA_KEY) : null, updatedAt: new Date() })
         .where(and(eq(recovaConsents.id, intent.consent.id), eq(recovaConsents.status, "submitting")));
     } catch {
@@ -199,12 +199,17 @@ export class RecovaConsentService {
       status = typeof mandate.status === "string" ? states[mandate.status] ?? null : null;
     }
     if (!status) {
-      const result = await requestProductionLookup("consent", consent.reference);
-      const body = object(result.body);
+      const mandateProblem = providerProblem(result);
+      const consentResult = await requestProductionLookup("consent", consent.reference);
+      const body = object(consentResult.body);
       const url = body?.loanReference === consent.reference && body.customerID === userId ? safeConsentUrl(body.consentApprovalUrl) : null;
       const consentStates: Record<string, string> = { Initiated: "awaiting_consent", Approved: "processing", Declined: "failed", Expired: "expired" };
       const state = typeof body?.requestStatus === "string" ? consentStates[body.requestStatus] : null;
-      if (result.ok && body?.loanReference === consent.reference && body.customerID === userId && body.repaymentType === consent.purpose && state) await this.db.update(recovaConsents).set({
+      const matched = consentResult.ok && body?.loanReference === consent.reference && body.customerID === userId && body.repaymentType === consent.purpose && state;
+      // Say why nothing was confirmed instead of silently showing the old status.
+      const problem = providerProblem(consentResult) ?? mandateProblem;
+      if (!matched && problem) throw new ServiceUnavailableException(problem);
+      if (matched) await this.db.update(recovaConsents).set({
         ...(url ? { approvalUrlEncrypted: encryptSecret(url, RECOVA_DATA_KEY) } : {}),
         status: state, checkedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(recovaConsents.id, consent.id), inArray(recovaConsents.status, ["submitting", "awaiting_consent", "needs_review"])));

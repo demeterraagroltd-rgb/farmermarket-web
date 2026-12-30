@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Card } from "../ui/Card";
 import { accountFetch, readError } from "../../lib/customer";
 import { formatDate, formatNairaAmount } from "../../lib/format";
+import { recovaFailure } from "../../lib/recova-status";
 import { RECOVA_BANKS } from "../../lib/recova-banks";
 
 type Setup = {
@@ -11,7 +12,7 @@ type Setup = {
   eligible: boolean;
   savedAccount?: { bankCode: string; accountLast4: string } | null;
   consent: null | { reference: string; status: string; purpose: string; accountLast4: string; bankCode: string;
-    approvalUrl: string | null; schedule: { dueDate: string; amount: number }[]; checkedAt: string | null };
+    approvalUrl: string | null; schedule: { dueDate: string; amount: number }[]; checkedAt: string | null; httpStatus?: number | null };
 };
 const labels: Record<string, string> = { draft: "Prepared — not sent", submitting: "Confirming request", awaiting_consent: "Waiting for your approval",
   processing: "Mandate processing", active: "Mandate active", failed: "Mandate rejected", needs_review: "Request needs support review", cancelled: "Mandate cancelled", expired: "Mandate expired" };
@@ -76,7 +77,7 @@ export function RecovaRepaymentCard({ orderId }: { orderId: string }) {
       <p className="break-all text-xs">Loan reference: {consent.reference}</p>
       <ul>{consent.schedule.map(row => <li key={row.dueDate}>{formatDate(row.dueDate)}: {formatNairaAmount(row.amount)}</li>)}</ul>
       {consent.approvalUrl && !done && <a className="inline-block font-semibold text-primary underline" href={consent.approvalUrl} target="_blank" rel="noopener noreferrer">Continue authorization on Recova</a>}
-      {consent.status === "needs_review" && <p>We could not confirm the request outcome. Contact support with your loan reference. Do not start another request.</p>}
+      {consent.status === "needs_review" && <p>{consent.httpStatus !== undefined && `${recovaFailure(consent.httpStatus)} `}Your repayment is not set up yet. Contact support with your loan reference. Do not start another request.</p>}
       {done && <p>You&apos;re all set for this order. Recova has confirmed your mandate, so there is nothing more to do. Repayments will be collected on the dates above.</p>}
       {consent.status !== "draft" && !done && <button className={button} disabled={busy} onClick={() => void action("refresh")}>Check authorization status</button>}
     </div>}
