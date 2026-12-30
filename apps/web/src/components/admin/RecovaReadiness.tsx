@@ -18,10 +18,7 @@ export function RecovaReadiness({ report }: { report: RecovaReadinessReport }) {
   const apiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ?? "";
   return <section aria-labelledby="recova-readiness-heading" className="space-y-5">
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 id="recova-readiness-heading" className="text-lg font-bold text-slate-900">Farmer Market repayment readiness</h3>
-        <span className="rounded-full border border-amber-300 bg-white px-3 py-1 text-sm font-semibold text-amber-900">Not ready for full launch</span>
-      </div>
+      <h3 id="recova-readiness-heading" className="font-bold text-slate-900">{report.fullyOperational ? "Ready for full launch" : "Not ready for full launch"}</h3>
       <p className="mt-2 text-sm text-slate-700">{report.summary}</p>
       <p className="mt-2 text-xs text-slate-600">Checked {new Date(report.checkedAt).toLocaleString()}. This check reads server settings only. It does not send messages, request authorization or debit an account.</p>
     </div>
@@ -31,8 +28,8 @@ export function RecovaReadiness({ report }: { report: RecovaReadinessReport }) {
       </div>)}
     </div>
     <p className="text-sm text-slate-600"><strong>Configured</strong> means a server setting is present. <strong>Not verified</strong> needs a real test or provider confirmation. <strong>Needs setup</strong> is missing configuration. <strong>Blocked</strong> needs prerequisites or implementation before use.</p>
-    {groups.map(group => <div key={group} className="overflow-hidden rounded-xl border border-slate-200">
-      <h4 className="bg-slate-50 px-4 py-3 font-semibold text-slate-900">{group}</h4>
+    {groups.map(group => { const left = report.checks.filter(check => check.group === group && check.state !== "configured").length; return <details key={group} className="overflow-hidden rounded-xl border border-slate-200">
+      <summary className="cursor-pointer bg-slate-50 px-4 py-3 font-semibold text-slate-900">{group}<span className="ml-2 text-sm font-normal text-slate-600">{left ? `${left} still to do` : "All configured"}</span></summary>
       <ul className="divide-y divide-slate-200">
         {report.checks.filter(check => check.group === group).map(check => {
           const badge = presentation[check.state];
@@ -49,15 +46,15 @@ export function RecovaReadiness({ report }: { report: RecovaReadinessReport }) {
           </li>;
         })}
       </ul>
-    </div>)}
-    <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <h4 className="font-semibold text-slate-900">Webhook details for Recova</h4>
+    </details>; })}
+    <details className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+      <summary className="cursor-pointer font-semibold text-slate-900">Webhook addresses to give Recova</summary><div className="mt-3 space-y-3">
       <p className="text-sm text-slate-600">Give Recova these URLs for this API environment. Registration and successful delivery still need confirmation. The mandate-created callback is not proof of payment or disbursement.</p>
       {report.webhooks.map(webhook => <div key={webhook.path}>
         <p className="text-sm font-semibold">{webhook.title} · POST</p>
         <code className="mt-1 block break-all rounded-lg border border-slate-200 bg-white p-3 text-xs">{apiBase}{webhook.path}</code>
       </div>)}
       <p className="text-sm text-slate-600">Proposed authentication header: <code>x-recova-webhook-secret</code>. Recova must agree to support it. Exchange the secret privately; it is not displayed here.</p>
-    </div>
+    </div></details>
   </section>;
 }
