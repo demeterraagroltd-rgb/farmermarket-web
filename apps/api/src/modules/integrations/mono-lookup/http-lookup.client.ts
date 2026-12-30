@@ -1,4 +1,4 @@
-import { BadRequestException, Logger } from "@nestjs/common";
+import { BadRequestException, Logger, ServiceUnavailableException } from "@nestjs/common";
 import type {
   BvnOtpMethod,
   BvnSession,
@@ -7,6 +7,21 @@ import type {
 } from "./lookup.types";
 
 const DEFAULT_BASE_URL = "https://api.withmono.com";
+
+// Shown to customers as is, so it must not suggest their BVN was wrong.
+export const BVN_UNAVAILABLE_MESSAGE =
+  "The BVN verification service is temporarily down. This is not a problem with your BVN. Please try again later.";
+const LOOKUP_UNAVAILABLE_MESSAGE =
+  "The identity check service is temporarily down. Please try again later.";
+
+/**
+ * Mono's reply when NIBSS is down is a generic "could not initiate BVN
+ * lookup", and its docs give no status code for it, so match the text as
+ * well as 5xx. A bad BVN, OTP or session has its own message and stays a 400.
+ */
+function isOutage(status: number, message: string): boolean {
+  return status >= 500 || /could not initiate bvn lookup/i.test(message);
+}
 
 // Mono wraps most responses as { status, message, data }, but not all of
 // them. Same coping strategy as HttpMonoClient.
@@ -60,17 +75,27 @@ export class HttpLookupClient implements LookupClient {
   }
 
   private async call<T>(path: string, body: unknown, sessionId?: string): Promise<T> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method: "POST",
-      headers: {
-        "mono-sec-key": this.secretKey,
-        accept: "application/json",
-        "content-type": "application/json",
-        ...(sessionId ? { "x-session-id": sessionId } : {}),
-      },
-      body: JSON.stringify(body ?? {}),
-    });
-    const raw = await res.text();
+    const unavailable = path.startsWith("/v3/lookup/bvn/")
+      ? BVN_UNAVAILABLE_MESSAGE
+      : LOOKUP_UNAVAILABLE_MESSAGE;
+    let res: Response;
+    let raw: string;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers: {
+          "mono-sec-key": this.secretKey,
+          accept: "application/json",
+          "content-type": "application/json",
+          ...(sessionId ? { "x-session-id": sessionId } : {}),
+        },
+        body: JSON.stringify(body ?? {}),
+      });
+      raw = await res.text();
+    } catch (e) {
+      this.log.warn(`[lookup] POST ${path} → no response: ${e instanceof Error ? e.message : "unknown error"}`);
+      throw new ServiceUnavailableException(unavailable);
+    }
     let parsed: unknown = {};
     try {
       parsed = raw ? JSON.parse(raw) : {};
@@ -82,6 +107,7 @@ export class HttpLookupClient implements LookupClient {
         (parsed as { message?: string }).message || raw.slice(0, 200) || `HTTP ${res.status}`;
       // Never log the request body — it carries a BVN/NIN.
       this.log.warn(`[lookup] POST ${path} → ${res.status}: ${msg}`);
+      if (isOutage(res.status, msg)) throw new ServiceUnavailableException(unavailable);
       throw new BadRequestException(`Mono Lookup: ${msg}`);
     }
     return unwrap<T>(parsed);
@@ -92,7 +118,7 @@ export class HttpLookupClient implements LookupClient {
       session_id?: string;
       sessionId?: string;
       methods?: Array<{ method?: string; hint?: string }>;
-    }>("/v2/lookup/bvn/initiate", { bvn, scope: "identity" });
+    }>("/v3/lookup/bvn/initiate", { bvn, scope: "identity" });
 
     const sessionId = str(data?.session_id) ?? str(data?.sessionId);
     if (!sessionId) throw new BadRequestException("Mono Lookup: no session id in the initiate response");
@@ -110,7 +136,7 @@ export class HttpLookupClient implements LookupClient {
 
   async sendBvnOtp(sessionId: string, method: string, phoneNumber?: string): Promise<void> {
     await this.call<unknown>(
-      "/v2/lookup/bvn/verify",
+      "/v3/lookup/bvn/verify",
       phoneNumber ? { method, phone_number: phoneNumber } : { method },
       sessionId,
     );
@@ -118,7 +144,7 @@ export class HttpLookupClient implements LookupClient {
 
   async fetchBvn(sessionId: string, otp: string): Promise<IdentityRecord> {
     const data = await this.call<Record<string, unknown>>(
-      "/v2/lookup/bvn/details",
+      "/v3/lookup/bvn/details",
       { otp },
       sessionId,
     );
