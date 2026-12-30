@@ -88,11 +88,22 @@ export default function MarketplacePage() {
     return () => { window.removeEventListener("farmermarket:cart", sync); window.removeEventListener("storage", sync); };
   }, []);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 2500); return () => clearTimeout(timer); }, [notice]);
+  // Tabs only for categories with products on sale and for live bundles; the
+  // tab named in the address stays so an older shared link still makes sense.
+  const categoryTabs = useMemo(() => {
+    const stocked = new Set(products?.map((p) => p.category));
+    const showBundles = !!bundles?.length || activeCategory === "Bundles";
+    return [
+      { id: "all", name: "" },
+      ...(showBundles ? [{ id: "bundles", name: "Bundles" }] : []),
+      ...categories.filter((c) => c.name !== "Bundles" && (stocked.has(c.name) || c.name === activeCategory)),
+    ];
+  }, [products, bundles, categories, activeCategory]);
   const visibleProducts = useMemo(() => products?.filter((p) => (!activeCategory || p.category === activeCategory) && `${p.name} ${p.brand} ${p.category}`.toLowerCase().includes(query.toLowerCase().trim())), [products, activeCategory, query]);
 
   return <><SiteHeader /><div className="flex justify-end gap-4 px-5 text-sm"><ChatLink /></div><main className="min-h-screen bg-white px-4 pb-16 pt-5 text-[#092c23] sm:px-6"><div className="mx-auto max-w-[1120px]">
     <div className="mb-4 flex items-center gap-3 sm:gap-5">
-      <label className="flex min-w-0 flex-1 items-center gap-3 rounded-full bg-[#f3f4f3] px-4 py-4 focus-within:ring-2 focus-within:ring-[#006440] sm:px-6"><Icon name="search" /><input type="search" placeholder="Search for products (e.g. rice, oil, beans...)" aria-label="Search products" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full bg-transparent text-sm outline-none sm:text-base" /></label>
+      <label className="flex min-w-0 flex-1 items-center gap-3 rounded-full bg-[#f3f4f3] px-4 py-4 focus-within:ring-2 focus-within:ring-[#006440] sm:px-6"><Icon name="search" /><input type="search" placeholder="Search for products (e.g. rice)" aria-label="Search products" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full bg-transparent text-sm outline-none sm:text-base" /></label>
       <Link href="/cart" className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#f0f2f0] sm:h-14 sm:w-14" aria-label={`Shopping cart, ${cartCount} items`}><Icon name="cart" />{cartCount > 0 && <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-[#f7b731] px-1 text-xs text-white">{cartCount}</span>}</Link>
       <Link href="/account" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#f0f2f0] sm:h-14 sm:w-14" aria-label="My account"><Icon name="user" /></Link>
     </div>
@@ -102,7 +113,7 @@ export default function MarketplacePage() {
       <img src="/marketplace-hero.png" alt="Quality Groceries for Every Home. Fresh. Affordable. Delivered to you. Shop Now." fetchPriority="high" className="block h-auto w-full" />
     </a>
     <nav className="flex gap-3 overflow-x-auto pb-2 pt-5" aria-label="Product categories">
-      {[{ id: "all", name: "" }, { id: "bundles", name: "Bundles" }, ...categories.filter((c) => c.name !== "Bundles")].map((c) => <button key={c.id} className={`flex shrink-0 items-center gap-3 rounded-full px-6 py-3 text-sm ${activeCategory === c.name ? "bg-[#00633f] text-white" : "bg-[#f3f5f3] text-[#092c23]"}`} aria-pressed={activeCategory === c.name} onClick={() => setActiveCategory(c.name)}><Icon name={c.name ? "bag" : "grid"} />{c.name || "All"}</button>)}
+      {categoryTabs.map((c) => <button key={c.id} className={`flex shrink-0 items-center gap-3 rounded-full px-6 py-3 text-sm ${activeCategory === c.name ? "bg-[#00633f] text-white" : "bg-[#f3f5f3] text-[#092c23]"}`} aria-pressed={activeCategory === c.name} onClick={() => setActiveCategory(c.name)}><Icon name={c.name ? "bag" : "grid"} />{c.name || "All"}</button>)}
     </nav>
     {!activeCategory && !query && bundles?.some((b) => b.featured) && <section className="mt-7" aria-labelledby="featured-bundles-title"><h2 id="featured-bundles-title" className="text-2xl font-bold text-[#092c23]">Save More With Bundles</h2><p className="mb-5 mt-2 text-sm text-text-medium">Everyday essentials grouped together for easier shopping.</p><BundleGrid bundles={bundles.filter((b) => b.featured).slice(0, 3)} onAdded={(name) => setNotice(`${name} added to your cart`)} /></section>}
     <section id="products" className="scroll-mt-24" aria-labelledby="products-title">
