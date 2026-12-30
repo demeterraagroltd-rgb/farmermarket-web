@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { Input } from "../ui/Field";
@@ -65,7 +65,6 @@ function parseWaitSeconds(message: string): number | null {
 }
 
 export function BvnVerifyCard({ savedBvnAvailable = false, onVerified }: { savedBvnAvailable?: boolean; onVerified?: (c: IdentityCheck) => void }) {
-  const autoStarted = useRef(false);
   const [stage, setStage] = useState<Stage>("bvn");
   const [bvn, setBvn] = useState("");
   const [methods, setMethods] = useState<OtpMethod[]>([]);
@@ -118,6 +117,8 @@ export function BvnVerifyCard({ savedBvnAvailable = false, onVerified }: { saved
     }
   }, []);
 
+  // Only ever run from a button press: Mono can charge for each lookup, so
+  // opening the account page must not start one.
   const start = useCallback(() =>
     run(async () => {
       const body = await post("/v1/kyc/bvn-lookup/start", savedBvnAvailable ? {} : { bvn: bvn.trim() });
@@ -131,12 +132,6 @@ export function BvnVerifyCard({ savedBvnAvailable = false, onVerified }: { saved
       setResendAt(null);
       setStage("method");
     }), [run, post, savedBvnAvailable, bvn]);
-
-  useEffect(() => {
-    if (!savedBvnAvailable || autoStarted.current) return;
-    autoStarted.current = true;
-    void start();
-  }, [savedBvnAvailable, start]);
 
   const sendOtp = (method: string) =>
     run(async () => {
