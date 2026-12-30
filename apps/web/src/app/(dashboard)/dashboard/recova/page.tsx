@@ -1,155 +1,125 @@
 "use client";
 
-import { useState } from "react";
-import { apiFetch } from "../../../../lib/auth";
-import { Card, PageHeader } from "../../../../components/ui/Card";
-import { RecovaJourney } from "../../../../components/admin/RecovaJourney";
-import { RecovaProduction } from "../../../../components/admin/RecovaProduction";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { apiFetch, getToken } from "../../../../lib/auth";
+import { PageHeader } from "../../../../components/ui/Card";
+import { RecovaCustomers, type RecovaConsentRow, type RecovaLoanFacts } from "../../../../components/admin/RecovaCustomers";
+import { RecovaGuideTab, RecovaSteps } from "../../../../components/admin/RecovaGuide";
+import { RecovaProduction, type RecovaServerStatus } from "../../../../components/admin/RecovaProduction";
+import { RecovaReconciliation } from "../../../../components/admin/RecovaReconciliation";
+import { RecovaTestTools } from "../../../../components/admin/RecovaTestTools";
 
-const initialSchedule = [
-  { dueDate: "2026-11-21", amountKobo: 2_200_000, paidKobo: 2_200_000 },
-  { dueDate: "2026-12-21", amountKobo: 2_200_000, paidKobo: 0 },
-  { dueDate: "2027-01-21", amountKobo: 2_200_000, paidKobo: 0 },
-];
-const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
-const button = "rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
 const developmentTools = process.env.NODE_ENV !== "production";
-type Preview = {
-  stage: string; hold: string | null; outstandingKobo: number; dueKobo: number;
-  collectionTargetKobo: number; recoveryTargetKobo: number; recoveryEligibleAt: string; executionBlock: string;
-};
-const ngn = (kobo: number) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(kobo / 100);
+const TABS = [
+  { id: "customers", label: "Customers" },
+  { id: "payments", label: "Payments" },
+  { id: "guide", label: "How it works" },
+  { id: "setup", label: "Technical setup" },
+  ...(developmentTools ? [{ id: "practice", label: "Practice (developers)" }] : []),
+];
+const INTRO_KEY = "farmermarket_recova_intro_hidden";
+type Loan = RecovaLoanFacts & { reference: string; pendingReports: number };
 
-export default function RecovaIntegrationPage() {
-  const [schedule, setSchedule] = useState(initialSchedule);
-  const [asOf, setAsOf] = useState("2026-12-22T09:00");
-  const [graceDays, setGraceDays] = useState(0);
-  const [pendingPayment, setPendingPayment] = useState(false);
-  const [unresolvedDebit, setUnresolvedDebit] = useState(false);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [connection, setConnection] = useState<{ enabled: boolean; tokenConfigured: boolean } | null>(null);
-  const [reference, setReference] = useState("");
-  const [testDataConfirmed, setTestDataConfirmed] = useState(false);
-  const [tenureUnitsConfirmed, setTenureUnitsConfirmed] = useState(false);
-  const [form, setForm] = useState({ customerID: "", customerName: "", customerEmail: "", phoneNumber: "", bvn: "",
-    preferredRepaymentBankCBNCode: "", preferredRepaymentAccount: "", loanAmountNaira: "60000", loanTenure: "3", repaymentType: "Recovery" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [response, setResponse] = useState<unknown>(null);
+async function getJson(path: string) {
+  const response = await apiFetch(`/v1/admin/recova/${path}`, { cache: "no-store" });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.message ?? `Couldn't load this page's information (${response.status})`);
+  return body;
+}
 
-  const approvalUrl = (() => {
-    const url = (response as { body?: { consentApprovalUrl?: unknown } } | null)?.body?.consentApprovalUrl;
-    return typeof url === "string" && url.startsWith("https://") ? url : null;
-  })();
+function RecovaPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const wanted = useSearchParams().get("tab");
+  const tab = TABS.find((t) => t.id === wanted)?.id ?? "customers";
+  // Tabs stay mounted once opened, so a half-written payment report survives a look at the guide.
+  const [opened, setOpened] = useState<string[]>([tab]);
+  const [introHidden, setIntroHidden] = useState(false);
+  const [consents, setConsents] = useState<RecovaConsentRow[] | null>(null);
+  const [consentsError, setConsentsError] = useState<string | null>(null);
+  const [loans, setLoans] = useState<Loan[] | null>(null);
+  const [loansFailed, setLoansFailed] = useState(false);
+  const [status, setStatus] = useState<RecovaServerStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [checking, setChecking] = useState(false);
 
-  async function call(path: string, payload?: unknown) {
-    setBusy(true); setError(null); setResponse(null);
-    try {
-      const r = await apiFetch(`/v1/admin/recova/sandbox/${path}`, payload === undefined ? {} : { method: "POST", body: JSON.stringify(payload) });
-      const body = await r.json();
-      if (!r.ok) throw new Error(typeof body.message === "string" ? body.message : `Request failed (${r.status})`);
-      if (path === "preview") setPreview(body);
-      else if (path === "status") setConnection(body);
-      setResponse(body);
-    } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); }
-    finally { setBusy(false); }
+  const loadLoans = useCallback(async () => {
+    try { setLoans((await getJson("reconciliation")).loans); setLoansFailed(false); }
+    catch { setLoansFailed(true); }
+  }, []);
+  const loadCustomers = useCallback(async () => {
+    setLoading(true);
+    const list = getJson("production/consents").then((rows) => { setConsents(rows); setConsentsError(null); })
+      .catch((e) => setConsentsError(e instanceof Error ? e.message : "Couldn't load customers."));
+    await Promise.all([list, loadLoans()]);
+    setLoading(false);
+  }, [loadLoans]);
+  // Reads our own server settings only: no message, provider call or debit.
+  const loadStatus = useCallback(async () => {
+    setChecking(true);
+    try { setStatus(await getJson("production/status")); setStatusError(null); }
+    catch (e) { setStatusError(e instanceof Error ? e.message : "Couldn't check the settings."); }
+    finally { setChecking(false); }
+  }, []);
+  useEffect(() => {
+    if (!getToken()) { router.push("/login"); return; }
+    setIntroHidden(window.localStorage.getItem(INTRO_KEY) === "1");
+    void loadCustomers(); void loadStatus();
+  }, [router, loadCustomers, loadStatus]);
+  useEffect(() => { setOpened((ids) => ids.includes(tab) ? ids : [...ids, tab]); }, [tab]);
+
+  function openTab(id: string) { router.replace(id === "customers" ? pathname : `${pathname}?tab=${id}`, { scroll: false }); }
+  function toggleIntro() {
+    window.localStorage.setItem(INTRO_KEY, introHidden ? "0" : "1");
+    setIntroHidden(!introHidden);
   }
+  const facts = useMemo(() => loans && new Map(loans.map((loan) => [loan.reference, loan])), [loans]);
+  const pendingReports = (loans ?? []).reduce((sum, loan) => sum + loan.pendingReports, 0);
 
-  function simulate() {
-    setPreview(null);
-    void call("preview", { installments: schedule, asOf: `${asOf}:00+01:00`, graceDays, pendingPayment, unresolvedDebit });
-  }
-
-  function createConsent() {
-    try {
-      const rows = schedule;
-      // A new consent is for a fresh test loan, not a previously paid scenario.
-      if (!Array.isArray(rows) || rows.some((r) => r.paidKobo !== 0)) throw new Error("Set all paidKobo values to 0 before creating a new test consent.");
-      const { loanAmountNaira, ...details } = form;
-      void call("consent", { ...details, loanReference: reference, loanTenure: Number(form.loanTenure),
-        loanAmountKobo: Math.round(Number(loanAmountNaira) * 100), testDataConfirmed, tenureUnitsConfirmed,
-        installments: rows.map(({ dueDate, amountKobo }) => ({ dueDate, amountKobo })),
-      });
-    } catch (e) { setError(e instanceof Error ? e.message : "Check the schedule."); }
-  }
-
-  return <fieldset disabled={busy} aria-busy={busy} className="min-w-0 space-y-6">
-    <PageHeader title="Recova integration" description={developmentTools ? "Production connection, guided practice and staging tools." : "Production authorization setup and mandate lookups."} />
-    <RecovaProduction />
-    {developmentTools && <>
-    <RecovaJourney />
-    <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">Advanced: policy calculator and actual Recova staging requests</summary><div className="mt-5 space-y-6">
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-      Sandbox only. No real repayment balances are changed. Recovery eligibility is a preview; automatic sweeps and live debits are not enabled.
-    </div>
-    {error && <p role="alert" className="whitespace-pre-wrap rounded-lg bg-red-50 p-4 text-sm text-red-800">{error}</p>}
-    <Card className="space-y-4 p-6">
-      <h2 className="text-lg font-semibold">1. Check configuration</h2>
-      <p className="text-sm text-slate-600">The bearer token stays on the API server. This checks configuration; a lookup below tests the provider response.</p>
-      <button className={button} disabled={busy} onClick={() => void call("status")}>Check sandbox configuration</button>
-      {connection && <p className="text-sm">Sandbox {connection.enabled ? "enabled" : "disabled"} · Token {connection.tokenConfigured ? "configured" : "missing"}</p>}
-    </Card>
-    <Card className="space-y-4 p-6">
-      <h2 className="text-lg font-semibold">2. Explore the repayment policy</h2>
-      <p className="text-sm text-slate-600">Due amounts roll forward during the tenor. Recovery becomes eligible the day after the final due date, plus optional grace days. Additional interest and penalties are zero.</p>
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead><tr><th className="p-2">Instalment</th><th className="p-2">Due date</th><th className="p-2">Amount (₦)</th><th className="p-2">Paid (₦)</th></tr></thead>
-        <tbody>{schedule.map((row, index) => <tr key={index}>
-          <td className="p-2">{index + 1}</td>
-          <td className="p-2"><input aria-label={`Due date for instalment ${index + 1}`} type="date" className={field} value={row.dueDate} onChange={(e) => { setSchedule(schedule.map((r, i) => i === index ? { ...r, dueDate: e.target.value } : r)); setPreview(null); }} /></td>
-          <td className="p-2"><input aria-label={`Amount for instalment ${index + 1}`} type="number" min="0.01" step="0.01" className={field} value={row.amountKobo / 100} onChange={(e) => { setSchedule(schedule.map((r, i) => i === index ? { ...r, amountKobo: Math.round(Number(e.target.value) * 100) } : r)); setPreview(null); }} /></td>
-          <td className="p-2"><input aria-label={`Paid for instalment ${index + 1}`} type="number" min="0" step="0.01" className={field} value={row.paidKobo / 100} onChange={(e) => { setSchedule(schedule.map((r, i) => i === index ? { ...r, paidKobo: Math.round(Number(e.target.value) * 100) } : r)); setPreview(null); }} /></td>
-        </tr>)}</tbody>
-      </table></div>
-      <button className={button} disabled={busy} onClick={() => { setSchedule(schedule.map((r) => ({ ...r, paidKobo: 0 }))); setPreview(null); }}>Reset payments for a fresh test loan</button>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm">Scenario time (Nigeria)<input className={field} type="datetime-local" value={asOf} onChange={(e) => { setAsOf(e.target.value); setPreview(null); }} /></label>
-        <label className="text-sm">Extra grace days after maturity<input className={field} type="number" min={0} max={90} value={graceDays} onChange={(e) => { setGraceDays(Number(e.target.value)); setPreview(null); }} /></label>
-      </div>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pendingPayment} onChange={(e) => { setPendingPayment(e.target.checked); setPreview(null); }} />Voluntary payment awaiting reconciliation</label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={unresolvedDebit} onChange={(e) => { setUnresolvedDebit(e.target.checked); setPreview(null); }} />A debit has an unresolved outcome</label>
-      <button className={button} disabled={busy} onClick={simulate}>Preview collection / recovery</button>
-      {preview && <div aria-live="polite" className="space-y-3 rounded-xl bg-emerald-50 p-4">
-        <p className="font-semibold">Stage: {preview.stage}{preview.hold ? ` · On hold: ${preview.hold.replaceAll("_", " ")}` : ""}</p>
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
-          <div><dt>Outstanding</dt><dd>{ngn(preview.outstandingKobo)}</dd></div>
-          <div><dt>Currently due</dt><dd>{ngn(preview.dueKobo)}</dd></div>
-          <div><dt>Collection target</dt><dd>{ngn(preview.collectionTargetKobo)}</dd></div>
-          <div><dt>Recovery target</dt><dd>{ngn(preview.recoveryTargetKobo)}</dd></div>
-        </dl>
-        <p className="text-sm">Recovery eligible from {new Date(preview.recoveryEligibleAt).toLocaleString("en-GB", { timeZone: "Africa/Lagos" })} WAT.</p>
-        <p className="text-xs">{preview.executionBlock}</p>
+  const panels: Record<string, React.ReactNode> = {
+    customers: <div className="space-y-8">
+      <section aria-label="How repayment works" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {!introHidden && <h2 className="text-lg font-bold">How it works</h2>}
+          <button type="button" className="text-sm font-semibold text-primary underline" aria-expanded={!introHidden} onClick={toggleIntro}>{introHidden ? "Show how it works" : "Hide this"}</button>
+        </div>
+        {!introHidden && <RecovaSteps />}
+      </section>
+      {status?.customerSetup && !status.customerSetup.submissionEnabled && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <p className="font-semibold">Customers can&apos;t send requests to Recova right now</p>
+        <p className="mt-1">They can save their bank details, but sending is switched off or not fully set up. Ask the technical team to look at <button type="button" className="font-semibold underline" onClick={() => openTab("setup")}>Technical setup</button>.</p>
       </div>}
-    </Card>
-    <Card className="space-y-4 p-6">
-      <h2 className="text-lg font-semibold">3. Test Recova consent and mandate lookup</h2>
-      <p className="text-sm text-slate-600">Use test identity and bank details supplied by Recova. Creating consent can send an SMS through their configured callback. Use future dates and reset payments to zero for a fresh test loan.</p>
-      <label className="block text-sm">Test loan reference<input className={field} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="fm-sandbox-…" /></label>
-      <button className={button} disabled={busy} onClick={() => setReference(`fm-sandbox-${crypto.randomUUID()}`)}>New test reference</button>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {([
-          ["customerID", "Test customer ID"], ["customerName", "Test customer name"], ["customerEmail", "Test email"],
-          ["phoneNumber", "Test phone"], ["bvn", "Test BVN"], ["preferredRepaymentBankCBNCode", "Bank CBN code"],
-          ["preferredRepaymentAccount", "Test account number"], ["loanAmountNaira", "Loan principal (naira)"], ["loanTenure", "Provider loanTenure value"],
-        ] as const).map(([key, label]) => <label key={key} className="text-sm">{label}<input className={field} value={form[key]} autoComplete="off" onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}
-        <label className="text-sm">Mandate purpose<select className={field} value={form.repaymentType} onChange={(e) => setForm({ ...form, repaymentType: e.target.value })}><option value="Recovery">Recovery (planned first release)</option><option value="Collection">Collection (phase 2)</option></select></label>
+      <RecovaCustomers consents={consents} loans={facts} loansFailed={loansFailed} error={consentsError} loading={loading}
+        pendingReports={pendingReports} onReload={() => void loadCustomers()} onOpenPayments={() => openTab("payments")} />
+    </div>,
+    payments: <RecovaReconciliation onChanged={() => void loadLoans()} />,
+    guide: <RecovaGuideTab onOpenPayments={() => openTab("payments")} />,
+    setup: <RecovaProduction status={status} error={statusError} checking={checking} onCheck={() => void loadStatus()} />,
+    practice: <RecovaTestTools />,
+  };
+
+  return <div className="mx-auto max-w-6xl space-y-6">
+    <PageHeader title="Recova repayments" />
+    <div className="!mt-2 max-w-3xl space-y-2 text-text-medium">
+      <p>Recova collects repayments from customers&apos; bank accounts, once they give permission. Use this page to help customers finish giving permission and to keep track of payments.</p>
+      <p className="text-sm">It&apos;s safe to look around: nothing here takes money from a customer, and you&apos;ll be asked to confirm before a customer is texted.</p>
+    </div>
+    <div>
+      <div role="tablist" aria-label="Recova sections" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-dark-border">
+        {TABS.map(({ id, label }) => <button key={id} type="button" role="tab" id={`recova-tab-${id}`} aria-selected={tab === id} aria-controls={`recova-panel-${id}`} onClick={() => openTab(id)}
+          className={`-mb-px shrink-0 !rounded-none border-b-2 px-4 py-3 text-sm font-semibold ${tab === id ? "border-primary text-primary" : "border-transparent text-text-medium hover:text-text-dark"}`}>
+          {label}{id === "payments" && pendingReports > 0 && ` (${pendingReports})`}</button>)}
       </div>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={testDataConfirmed} onChange={(e) => setTestDataConfirmed(e.target.checked)} />I am using approved sandbox test identity, phone and bank details.</label>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={tenureUnitsConfirmed} onChange={(e) => setTenureUnitsConfirmed(e.target.checked)} />Recova has confirmed the units for the loanTenure value above.</label>
-      <div className="flex flex-wrap gap-3">
-        <button className={button} disabled={busy || !testDataConfirmed || !tenureUnitsConfirmed || !reference} onClick={createConsent}>Create staging consent</button>
-        <button className={button} disabled={busy || !reference} onClick={() => void call(`consent/${encodeURIComponent(reference)}`)}>Retrieve consent</button>
-        <button className={button} disabled={busy || !reference} onClick={() => void call(`mandate/${encodeURIComponent(reference)}`)}>Retrieve mandate</button>
-        <button className={button} disabled={busy || !reference} onClick={() => void call(`consent/${encodeURIComponent(reference)}/resend`, {})}>Resend consent message</button>
-        <button className={button} disabled={busy || !reference} onClick={() => { if (confirm("Cancel this test mandate on Recova staging?")) void call(`mandate/${encodeURIComponent(reference)}/cancel`, {}); }}>Cancel test mandate</button>
-      </div>
-      {approvalUrl && <p className="rounded-lg bg-emerald-50 p-3 text-sm">Approve as the test customer: <a className="font-semibold text-emerald-800 underline" href={approvalUrl} target="_blank" rel="noreferrer noopener">open Recova consent page</a></p>}
-      <p className="text-xs text-slate-600">After a submission or timeout, look up the same reference. Submission does not confirm mandate activation or payment. Test entries stay in memory on this page and are cleared when you leave.</p>
-    </Card>
-    <Card className="p-6"><h2 className="mb-3 text-lg font-semibold">Latest response {busy && "· Working…"}</h2>
-      <pre aria-live="polite" className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-4 text-xs text-slate-100">{response === null ? "Run a preview or staging lookup to see the result." : JSON.stringify(response, null, 2)}</pre>
-    </Card>
-    </div></details>
-    </>}
-  </fieldset>;
+      {TABS.map(({ id }) => <div key={id} role="tabpanel" id={`recova-panel-${id}`} aria-labelledby={`recova-tab-${id}`} hidden={tab !== id} className="pt-6">
+        {(tab === id || opened.includes(id)) && panels[id]}
+      </div>)}
+    </div>
+  </div>;
+}
+
+// useSearchParams needs a Suspense boundary above it.
+export default function RecovaIntegrationPage() {
+  return <Suspense fallback={null}><RecovaPage /></Suspense>;
 }

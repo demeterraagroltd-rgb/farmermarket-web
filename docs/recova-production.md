@@ -35,7 +35,7 @@ Enter the provider-confirmed full base URL and bare production token. Set
 RECOVA_PRODUCTION_ENABLED=true when the values are ready for a read-only check,
 then restart the API. This flag enables lookups only, not debits.
 
-Open `/dashboard/recova`, check production configuration, then retrieve a consent
+Open `/dashboard/recova` → Technical setup, check the settings, then look up a consent
 or mandate using an agreed production loan reference. An HTTP 404 can mean a
 missing record or route; it does not prove authentication. HTTP success alone
 does not prove the mandate is active. Inspect the provider's business response.
@@ -117,7 +117,7 @@ uses GET lookups and may recover the original link. Unknown provider statuses
 do not confirm activation. Active means mandate active, not money received.
 
 A setup in needs_review shows the status Recova answered with. If Recova
-confirms the request never reached them, staff can use **Allow retry** on
+confirms the request never reached them, staff can use **Let the customer send again** on
 `/dashboard/recova` (POST /v1/admin/recova/production/consent/:reference/reopen).
 It requires a note of who confirmed it, a wait of 10 minutes since sending, and
 HTTP 404 from both the mandate and consent lookups; any other answer, including

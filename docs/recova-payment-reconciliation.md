@@ -5,12 +5,12 @@ and staff reports of possible payments. An active mandate is not a receipt.
 
 ## Available workflow
 
-1. Open Payments and reconciliation on the Recova dashboard.
+1. Open the Payments tab on the Recova dashboard.
 2. Review the loan's booked installments, recorded repayments and balance.
 3. Record a transaction observed in Recova or the receiving bank's statement.
    Include the source name, transaction reference, payment type, exact naira
    amount and observation time. Do not include BVNs, account numbers or secrets.
-4. The report remains **Awaiting verification — not posted**. It does not change
+4. The report remains **Waiting for finance to check**. It does not change
    repayment schedules, the ledger, credit usage or provider collection settings.
 5. Finance reviews external evidence. Incorrect reports can be dismissed with a
    reason; the report and audit record remain. A dismissed report does not stop
