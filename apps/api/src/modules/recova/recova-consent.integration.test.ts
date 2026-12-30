@@ -144,6 +144,77 @@ describe("Recova customer consent with real isolated SQL", () => {
     await expect(controller.resend(reference(), { staffId: staffMember.id } as never)).rejects.toThrow("still waiting");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it("records a refused submission and explains a refused status check", async () => {
+    await prepare(); live();
+    const refused = { message: "Response status code does not indicate success: 403 (Forbidden)." };
+    fetchMock.mockImplementation(async () => response(refused, 500));
+    expect((await service.submit(userId, orderId, "1234")).consent).toMatchObject({ status: "needs_review", httpStatus: 403 });
+    await expect(service.refresh(userId, orderId)).rejects.toThrow("refused our request (error 403)");
+    expect((await service.status(userId, orderId)).consent?.status).toBe("needs_review");
+  });
+  it("still uses a confirmed consent when only the mandate lookup fails", async () => {
+    await prepare(); await db.update(recovaConsents).set({ status: "needs_review" });
+    fetchMock.mockImplementation(async (url: string) => url.includes("/Mandate/") ? response({}, 500)
+      : response({ loanReference: reference(), customerID: userId, repaymentType: "Collection", requestStatus: "Initiated", consentApprovalUrl: "https://recova.ng/consent/x" }));
+    expect((await service.refresh(userId, orderId)).consent?.status).toBe("awaiting_consent");
+  });
+  describe("staff reopening a stuck setup", () => {
+    const confirmation = { recovaConfirmedMissing: true as const, note: "Ada at Recova confirmed by email today" };
+    let actor: { staffId: string };
+    const reopen = (body: unknown = confirmation) => new RecovaProductionController(db).reopen(reference(), body as never, actor as never);
+    const stuck = async (submittedAt = new Date(Date.now() - 3600000)) => { await prepare(); await db.update(recovaConsents).set({ status: "needs_review", httpStatus: 403, submittedAt }); };
+    const current = async () => (await db.select().from(recovaConsents))[0];
+    beforeAll(async () => {
+      const [row] = await db.insert(staff).values({ email: "reopen@example.test", fullName: "Staff", passwordHash: "x", role: "admin" }).returning();
+      actor = { staffId: row.id };
+    });
+    it("reopens only as a draft, sends nothing, records who confirmed it, and lets the customer send again", async () => {
+      await stuck(); live();
+      fetchMock.mockImplementation(async () => response("not found", 404));
+      await reopen();
+      expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "GET"]);
+      expect(await current()).toMatchObject({ status: "draft", submittedAt: null, httpStatus: null, reference: reference() });
+      const [entry] = await db.select().from(auditLogs).where(eq(auditLogs.action, "recova.production.setup_reopened"));
+      expect(entry).toMatchObject({ actorStaffId: actor.staffId, targetId: reference(), metadata: { note: confirmation.note, previousHttpStatus: 403 } });
+      fetchMock.mockImplementation(async () => response({ loanReference: reference(), customerID: userId, repaymentType: "Collection", consentApprovalUrl: "https://recova.ng/consent/x" }));
+      expect((await service.submit(userId, orderId, "1234")).consent?.status).toBe("awaiting_consent");
+    });
+    it.each([
+      ["Recova refuses us", 500, { message: "Response status code does not indicate success: 403 (Forbidden)." }, "error 403"],
+      ["a record exists", 200, { status: "Pending" }, "duplicate"],
+      ["Recova wraps a not-found", 400, { message: "Response status code does not indicate success: 404 (Not Found)." }, "can't confirm"],
+    ])("stays closed when %s", async (_name, status, body, message) => {
+      await stuck(); fetchMock.mockImplementation(async () => response(body, status));
+      await expect(reopen()).rejects.toThrow(message);
+      expect((await current()).status).toBe("needs_review");
+    });
+    it("stays closed when only the mandate is missing, or Recova can't be reached", async () => {
+      await stuck();
+      fetchMock.mockImplementation(async (url: string) => url.includes("/Mandate/") ? response("", 404) : response({ requestStatus: "Initiated" }));
+      await expect(reopen()).rejects.toThrow("duplicate");
+      fetchMock.mockRejectedValue(new Error("offline"));
+      await expect(reopen()).rejects.toThrow("could not get an answer");
+      expect((await current()).status).toBe("needs_review");
+    });
+    it("does not overwrite a setup that moved on during the check", async () => {
+      await stuck();
+      fetchMock.mockImplementation(async () => { await db.update(recovaConsents).set({ status: "active" }); return response("", 404); });
+      await expect(reopen()).rejects.toThrow("changed while we were checking");
+      expect((await current()).status).toBe("active");
+    });
+    it("requires the confirmation, a review status, an open order and a 10 minute wait", async () => {
+      await stuck(new Date());
+      await expect(reopen()).rejects.toThrow("less than 10 minutes");
+      await expect(reopen({ recovaConfirmedMissing: false, note: confirmation.note })).rejects.toThrow();
+      await expect(reopen({ recovaConfirmedMissing: true, note: "ok" })).rejects.toThrow();
+      await db.update(orders).set({ status: "cancelled" }).where(eq(orders.id, orderId));
+      await expect(reopen()).rejects.toThrow("order is closed");
+      await db.update(orders).set({ status: "confirmed" }).where(eq(orders.id, orderId));
+      await db.update(recovaConsents).set({ status: "active" });
+      await expect(reopen()).rejects.toThrow("need staff review");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
   describe("ordering before staff approval", () => {
     const kyc = { getVerificationStatus: async () => "verified" };
     const ordersService = () => new OrdersService(db, new LedgerService(), auth as never, kyc as never, { send: vi.fn().mockResolvedValue(undefined) } as never);

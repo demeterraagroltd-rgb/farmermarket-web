@@ -6,7 +6,15 @@ export const RECOVA_STATUS_LABEL: Record<string, string> = {
   processing: "Recova is processing",
   active: "Mandate active",
   failed: "Failed",
-  needs_review: "Needs staff review (Recova's response was unclear)",
+  needs_review: "Needs staff review",
   cancelled: "Cancelled",
   expired: "Expired",
 };
+
+/** Why a sent setup ended up in review, from the status Recova answered with. */
+export function recovaFailure(httpStatus: number | null | undefined): string {
+  if (!httpStatus) return "We didn't get a response from Recova.";
+  if (httpStatus === 401 || httpStatus === 403) return `Recova refused the request (error ${httpStatus}).`;
+  if (httpStatus >= 400) return `Recova returned an error (${httpStatus}).`;
+  return "Recova answered without a usable approval link.";
+}

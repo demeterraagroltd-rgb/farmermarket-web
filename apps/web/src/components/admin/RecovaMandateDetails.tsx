@@ -6,7 +6,7 @@ import { RECOVA_BANKS } from "../../lib/recova-banks";
 
 // Staff view of Recova's own mandate record (RetrieveMandateByLoanReference).
 // The API masks BVN, account, phone and email before they reach the browser.
-type Lookup = { httpStatus: number; ok: boolean; body: unknown };
+type Lookup = { httpStatus: number; ok: boolean; body: unknown; problem?: string | null };
 type Mandate = Record<string, unknown>;
 
 const naira = (v: unknown) =>
@@ -33,7 +33,7 @@ export function RecovaMandateDetails({ reference }: { reference: string }) {
       const body = (await res.json()) as Lookup & { message?: string };
       if (!res.ok) throw new Error(body.message ?? `Lookup failed (${res.status})`);
       if (body.httpStatus === 404) throw new Error("Recova has no mandate for this reference yet. The customer may not have approved the token.");
-      if (!body.ok) throw new Error(`Recova answered with HTTP ${body.httpStatus}.`);
+      if (!body.ok) throw new Error(body.problem ?? `Recova answered with HTTP ${body.httpStatus}.`);
       const found = pickMandate(body.body, reference);
       if (!found) throw new Error("Recova's reply didn't include this loan reference.");
       setMandate(found);
