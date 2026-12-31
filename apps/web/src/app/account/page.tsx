@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import styles from "./account.module.css";
 import { useRouter } from "next/navigation";
@@ -116,6 +117,11 @@ export default function AccountPage() {
   // Emails link here as /account?tab=repayments, so the tab a customer was
   // sent to is the tab they land on. Read from `window` instead of
   // useSearchParams — one string isn't worth a Suspense boundary.
+  function selectTab(id: string) {
+    setTab(id);
+    window.history.replaceState(null, "", `/account?tab=${id}`);
+  }
+
   const [tab, setTab] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -229,12 +235,32 @@ export default function AccountPage() {
                 <p className={styles.heroCopy}>Good food. Flexible payments. Everything in one place.</p>
               </div>
             </div>
-            <Link href="/marketplace" className={styles.shopLink}>Browse marketplace <span aria-hidden="true">↗</span></Link>
+            <div className={styles.market}>
+              <Image src="/market-guide.png" width={220} height={220} alt="" priority />
+              <Link href="/marketplace" className={styles.shopLink}>
+                <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+                  <path d="M4 10v11h16V10M2 9l2-6h16l2 6a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 9ZM9 21v-6h6v6"/>
+                </svg>
+                Browse marketplace
+              </Link>
+            </div>
           </section>
           <div className={styles.summary}>
-            <div className={styles.summaryCard}><span className={styles.statIcon} aria-hidden="true">▣</span><div><p>Total orders</p><strong>{orders === null ? "—" : orders.length}</strong><small>Your shopping journey</small></div></div>
-            <div className={styles.summaryCard}><span className={styles.statIcon} aria-hidden="true">◷</span><div><p>Upcoming repayments</p><strong>{repayments === null ? "—" : upcoming.length}</strong><small>{upcoming.length ? `Next due ${formatDate(upcoming[0].dueDate)}` : "No payments scheduled"}</small></div></div>
-            <div className={styles.summaryCard}><span className={styles.statIcon} aria-hidden="true">✓</span><div><p>Account status</p><strong className={styles.statusValue}>{verification.label}</strong><small>{credit && credit.tier.toLowerCase() !== "none" ? `Tier ${credit.tier}` : "Your Farmer Market account"}</small></div></div>
+            <a href="#account-activity" className={styles.summaryCard} onClick={() => selectTab("orders")}>
+              <span className={styles.statIcon} aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5" /></svg></span>
+              <div><p>Total orders</p><strong>{orders === null ? "—" : orders.length}</strong><small>Your shopping journey</small></div>
+              <span aria-hidden="true" className={styles.jump}>↘</span>
+            </a>
+            <a href="#account-activity" className={styles.summaryCard} onClick={() => selectTab("repayments")}>
+              <span className={styles.statIcon} aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M8 15l3 3 5-5" /></svg></span>
+              <div><p>Upcoming repayments</p><strong>{repayments === null ? "—" : upcoming.length}</strong><small>{upcoming.length ? `Next due ${formatDate(upcoming[0].dueDate)}` : "No payments scheduled"}</small></div>
+              <span aria-hidden="true" className={styles.jump}>↘</span>
+            </a>
+            <a href="#account-status" className={styles.summaryCard}>
+              <span className={styles.statIcon} aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6" /></svg></span>
+              <div><p>Account status</p><strong className={styles.statusValue}>{verification.label}</strong><small>{credit && credit.tier.toLowerCase() !== "none" ? `Tier ${credit.tier}` : "Your Farmer Market account"}</small></div>
+              <span aria-hidden="true" className={styles.jump}>↘</span>
+            </a>
           </div>
           <div className={styles.workspace}>
           <aside className={styles.profile}>
@@ -249,7 +275,7 @@ export default function AccountPage() {
             <div className={styles.profileDivider} />
             <Button variant="ghost" onClick={handleSignOut}>Sign out <span aria-hidden="true">↗</span></Button>
           </aside>
-          <div className={styles.content}>
+          <div id="account-status" className={styles.content}>
           {/* Verification — the thing that gates everything else, so it leads. */}
           <Card className={`${styles.verification} p-5`}>
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -319,12 +345,27 @@ export default function AccountPage() {
           {/* Only shown once a credit officer has actually asked for it —
               never a self-serve, unprompted "link your bank" ask. */}
           {kyc?.bankLinkRequested && !kyc.bankLinked && !bankLinked && (
-            <Card className="mt-6 p-5">
-              <p className="text-sm font-medium text-text-dark">A credit officer asked you to link your salary account</p>
-              <p className="mt-1 text-xs text-text-muted">
-                It verifies your income automatically and can speed up your decision. Optional and
-                read-only — we can&apos;t move money from it.
-              </p>
+            <Card className={`${styles.bank} mt-6 p-5`}>
+              <div className={styles.bankIntro}>
+                <svg aria-hidden="true" viewBox="0 0 100 100" width="88" height="88">
+                  <circle cx="49" cy="51" r="43" fill="#ffedc2"/>
+                  <g transform="rotate(-10 48 50)">
+                    <rect x="24" y="8" width="46" height="82" rx="9" fill="#164c38"/>
+                    <rect x="28" y="13" width="38" height="71" rx="6" fill="white"/>
+                    <path d="M41 17h12M42 79h10" stroke="#164c38" strokeWidth="3" strokeLinecap="round"/>
+                    <path d="M32 40l15-10 15 10Z" fill="#e99d18"/>
+                    <path d="M37 43v13m10-13v13m10-13v13M32 60h30" stroke="#238457" strokeWidth="4"/>
+                  </g>
+                  <circle cx="74" cy="69" r="17" fill="#218456" stroke="white" strokeWidth="3"/>
+                  <path d="M68 67v-3a6 6 0 0 1 12 0v3" fill="none" stroke="white" strokeWidth="2.5"/>
+                  <rect x="66" y="66" width="16" height="11" rx="3" fill="white"/>
+                </svg>
+                <div>
+                  <h2 className="text-base font-semibold">Link your salary account</h2>
+                  <p className="mt-1 text-sm text-text-medium">Your credit officer requested this to verify your income. Linking may speed up your application.</p>
+                  <p className="mt-2 text-xs text-text-medium"><strong>Optional and read-only.</strong> We can’t move money from your account.</p>
+                </div>
+              </div>
               <div className="mt-3">
                 <MonoConnectButton
                   token={session.token}
@@ -376,7 +417,7 @@ export default function AccountPage() {
                 { id: "repayments", label: "Repayments" },
               ]}
               activeTab={tab ?? "orders"}
-              onTabChange={(id) => { setTab(id); window.history.replaceState(null, "", `/account?tab=${id}`); }}
+              onTabChange={selectTab}
             >
               {(active) =>
                 active === "orders" ? (
