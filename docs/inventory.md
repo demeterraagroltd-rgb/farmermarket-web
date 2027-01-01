@@ -13,6 +13,13 @@ second available-stock deduction. Rejection/cancellation returns stock once.
 Bundles share product inventory; their availability is limited by the component
 with the fewest complete bundles possible.
 
+**+ Add** and **− Remove** beside each product open one dialog, which shows the
+balance before and after saving. Removing with "Sold outside the app" adds to the
+product's Sold total, together with units from delivered orders; "Undo a sale
+entered by mistake" reverses it. Sold is read from movement history, so those
+reason texts in `StockDialog.tsx` must keep the `SOLD_REASON` prefix used by the
+API. Stock not yet assigned to a warehouse can be removed, but not added to.
+
 Receipts require a positive quantity; adjustments can add or remove available
 stock. A reason is required and a supplier/delivery/count reference is optional.
 Retries use an operation UUID to avoid recording a receipt twice. Transactions

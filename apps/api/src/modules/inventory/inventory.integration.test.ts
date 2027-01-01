@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { brands, categories, inventoryMovements, products, staff } from "@farmermarket/db";
+import { brands, categories, inventoryMovements, pickupCenters, products, staff } from "@farmermarket/db";
 import { createTestDb, type TestDb } from "../../test/test-db";
 import { InventoryService } from "./inventory.service";
 import { CatalogService } from "../catalog/catalog.service";
@@ -40,5 +40,19 @@ describe("Inventory real SQL", () => {
     await expect(t.db.update(inventoryMovements).set({ reason: "Rewritten" }).where(eq(inventoryMovements.productId, productId))).rejects.toThrow();
     await expect(t.db.delete(inventoryMovements).where(eq(inventoryMovements.productId, productId))).rejects.toThrow();
     expect((await t.db.select().from(products).where(eq(products.id, productId)))[0].stockQuantity).toBe(3);
+  });
+  it("shows stock by location and counts outside sales as sold, net of reversals", async () => {
+    const [centre] = await t.db.insert(pickupCenters).values({ name: "Stock test centre", address: "1 Test Road" }).returning();
+    const post = (kind: "receive" | "adjustment", quantity: number, reason: string, warehouseId?: string) =>
+      inventory.move(productId, { kind, quantity, reason, warehouseId, operationId: randomUUID() }, actor);
+    await post("receive", 20, "New stock received", centre.id);
+    await post("adjustment", -5, "Sold outside the app", centre.id);
+    await post("adjustment", 2, "Sold outside the app: entry reversed", centre.id);
+    await post("adjustment", -1, "Damaged, expired or lost", centre.id);
+    // Stock that was never assigned to a warehouse can still be taken off.
+    await post("adjustment", -3, "Count correction");
+    expect((await inventory.overview()).products[0]).toMatchObject({ available: 16, unassigned: 0, sold: 3,
+      locations: [{ warehouseId: centre.id, available: 16 }] });
+    await expect(post("adjustment", -17, "Sold outside the app", centre.id)).rejects.toThrow("Only 16");
   });
 });
